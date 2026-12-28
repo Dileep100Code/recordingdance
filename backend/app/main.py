@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +25,7 @@ from app.seed import seed_real_2027_spots
 from app.storage import store_event_photo
 
 
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
 _initialized = False
 
 
@@ -40,6 +42,54 @@ def ensure_db_initialized() -> None:
     _initialized = True
 
 
+def cleanup_expired_uploads(db: Session) -> int:
+    """
+    Automatically remove completed user-uploaded recording dance events
+    once their scheduled duration has passed, so visitors never waste a trip.
+    """
+    now_utc = datetime.now(timezone.utc)
+    uploaded_rows = (
+        db.query(RecordingSpot)
+        .filter(
+            RecordingSpot.source_type == "user_upload",
+            RecordingSpot.expires_at.isnot(None),
+        )
+        .all()
+    )
+    removed = 0
+    for row in uploaded_rows:
+        exp = (
+            row.expires_at
+            if row.expires_at.tzinfo is not None
+            else row.expires_at.replace(tzinfo=timezone.utc)
+        )
+        if exp <= now_utc:
+            db.delete(row)
+            removed += 1
+    if removed > 0:
+        db.commit()
+    return removed
+
+
+def compute_event_expiry_utc(start_time_hhmm: str, duration_hours: int) -> datetime:
+    """
+    Compute exact UTC expiry timestamp from IST start time + duration.
+    If the start time + duration window is still ahead today, expire at start + duration.
+    Otherwise schedule for the upcoming start time window (next occurrence) or at least +duration from now.
+    """
+    now_ist = datetime.now(IST_TZ)
+    hour, minute = [int(p) for p in start_time_hhmm.split(":")]
+    start_ist = now_ist.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    end_ist = start_ist + timedelta(hours=duration_hours)
+
+    # If the event already ended earlier today (e.g. uploaded late night for next evening), shift +1 day
+    if end_ist <= now_ist:
+        start_ist = start_ist + timedelta(days=1)
+        end_ist = start_ist + timedelta(hours=duration_hours)
+
+    return end_ist.astimezone(timezone.utc)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_db_initialized()
@@ -48,7 +98,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Sankranti 2027 Recording Dance — Visit & Upload API",
-    version="2.2.0",
+    version="2.3.0",
     lifespan=lifespan,
 )
 
@@ -77,6 +127,9 @@ def _to_spot_out(
         village_name=spot.village_name,
         district=spot.district,
         year=spot.year,
+        start_time=spot.start_time,
+        duration_hours=spot.duration_hours or 5,
+        expires_at=spot.expires_at,
         latitude=spot.latitude,
         longitude=spot.longitude,
         gps_accuracy_meters=spot.gps_accuracy_meters,
@@ -92,6 +145,7 @@ def _to_spot_out(
 @app.get("/api/health")
 def health(db: Session = Depends(get_db)):
     ensure_db_initialized()
+    cleanup_expired_uploads(db)
     total = db.query(func.count(RecordingSpot.id)).scalar() or 0
     uploads = (
         db.query(func.count(RecordingSpot.id))
@@ -114,8 +168,10 @@ def list_spots(
     lng: Optional[float] = Query(default=None, ge=-180.0, le=180.0),
     db: Session = Depends(get_db),
 ):
-    """Returns the full list of 2027 recording dance locations (fresh user uploads first)."""
+    """Returns active 2027 recording dance spots (expired user uploads are auto-removed)."""
     ensure_db_initialized()
+    cleanup_expired_uploads(db)
+
     q = db.query(RecordingSpot)
     if source in {"user_upload", "hub_2027"}:
         q = q.filter(RecordingSpot.source_type == source)
@@ -138,10 +194,12 @@ def search_by_village(
 ):
     """
     Search village-by-village:
-    - Finds villages matching the query
-    - Automatically returns nearby villages within radius_km sorted by real distance
+    - Automatically removes expired completed uploads first
+    - Finds matching village(s) + nearby villages within radius_km sorted by real distance
     """
     ensure_db_initialized()
+    cleanup_expired_uploads(db)
+
     term = q.strip().lower()
     all_rows = db.query(RecordingSpot).all()
 
@@ -191,10 +249,22 @@ def upload_spot(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Open mobile camera upload (no login required): Village Name + Camera Photo + Current Location."""
+    """
+    Open mobile camera upload (no login required):
+    Village Name + Start Time + Duration (Auto-Remove) + Camera Photo + Exact Current Location.
+    """
     ensure_db_initialized()
+    cleanup_expired_uploads(db)
+
     ip = get_client_ip(request)
     rate_limiter.check(f"upload:{ip}", max_requests=12, window_seconds=600)
+
+    # Reject overly imprecise GPS (> 250m) so visitors always reach the exact village stage
+    if payload.gps_accuracy_meters is not None and payload.gps_accuracy_meters > 250:
+        raise HTTPException(
+            status_code=400,
+            detail="GPS లొకేషన్ ఖచ్చితంగా లేదు (±250m కంటే ఎక్కువ). ఆరుబయట నిలబడి Exact Location మళ్ళీ తీయండి. (GPS accuracy too low — please refresh exact location outdoors.)",
+        )
 
     try:
         img_bundle = decode_and_validate_camera_image(payload.photo_base64)
@@ -218,11 +288,15 @@ def upload_spot(
             )
 
     photo_url, _provider = store_event_photo(img_bundle.jpeg_bytes, prefix="rd2027")
+    expires_at = compute_event_expiry_utc(payload.start_time, payload.duration_hours)
 
     spot = RecordingSpot(
         village_name=payload.village_name.strip(),
         district=None,
         year=2027,
+        start_time=payload.start_time,
+        duration_hours=payload.duration_hours,
+        expires_at=expires_at,
         latitude=payload.latitude,
         longitude=payload.longitude,
         gps_accuracy_meters=payload.gps_accuracy_meters,
@@ -230,7 +304,7 @@ def upload_spot(
         image_sha256=img_bundle.sha256,
         image_dhash=img_bundle.dhash,
         source_type="user_upload",
-        source_note="Camera Verified Upload",
+        source_note="Camera Verified Upload • Auto-Removes After Event",
         captured_at=payload.captured_at,
     )
     db.add(spot)

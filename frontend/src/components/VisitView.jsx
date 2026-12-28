@@ -1,16 +1,26 @@
 import React, { useState } from "react";
 import {
+  AlertTriangle,
   Camera,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Compass,
   ExternalLink,
+  Eye,
   Loader2,
   MapPin,
   Navigation,
   Search,
+  ShieldCheck,
   Sparkles,
+  Timer,
   X,
 } from "lucide-react";
 import { api, getGoogleMapsUrl, resolveMediaUrl } from "../lib/api";
+
+const HOME_PREVIEW_COUNT = 4;
 
 const QUICK_VILLAGES = [
   "Bhimavaram",
@@ -21,8 +31,29 @@ const QUICK_VILLAGES = [
   "Tanuku",
 ];
 
+function formatTime12h(hhmm) {
+  if (!hhmm || !hhmm.includes(":")) return "";
+  const [hStr, mStr] = hhmm.split(":");
+  let h = parseInt(hStr, 10);
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${mStr} ${ampm}`;
+}
+
+function getRemainingLabel(expiresAtIso) {
+  if (!expiresAtIso) return null;
+  const diffMs = new Date(expiresAtIso).getTime() - Date.now();
+  if (Number.isNaN(diffMs) || diffMs <= 0) return "Ending soon";
+  const mins = Math.floor(diffMs / 60000);
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hrs > 0) return `${hrs}h ${remMins}m left`;
+  return `${remMins}m left`;
+}
+
 function SpotCard({ spot, badgeDistanceLabel }) {
   const isUpload = spot.source_type === "user_upload";
+  const remaining = isUpload ? getRemainingLabel(spot.expires_at) : null;
 
   return (
     <article className="bg-white rounded-2xl border border-[#DCE8DA] shadow-sm overflow-hidden">
@@ -33,10 +64,10 @@ function SpotCard({ spot, badgeDistanceLabel }) {
           loading="lazy"
           className="w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/20" />
 
         {/* Top Badges */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5">
           <span
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md ${
               isUpload
@@ -47,7 +78,7 @@ function SpotCard({ spot, badgeDistanceLabel }) {
             {isUpload ? (
               <>
                 <Camera className="w-3 h-3" />
-                <span>Camera Upload</span>
+                <span>Original Camera Photo</span>
               </>
             ) : (
               <>
@@ -64,39 +95,179 @@ function SpotCard({ spot, badgeDistanceLabel }) {
           )}
         </div>
 
-        {/* Bottom Overlay Village Name */}
-        <div className="absolute bottom-2.5 left-3 right-3">
+        {/* Bottom Overlay Village Name & Start Time */}
+        <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
           <h3 className="font-telugu font-extrabold text-base text-white drop-shadow">
             {spot.village_name}
           </h3>
+          {spot.start_time && (
+            <span className="px-2 py-0.5 rounded-lg bg-black/65 backdrop-blur-sm text-amber-200 text-[10px] font-bold flex items-center gap-1 shrink-0">
+              <Clock className="w-3 h-3" />
+              {formatTime12h(spot.start_time)}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="p-3.5 flex items-center justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
-          <p className="text-xs font-semibold text-slate-700 truncate">
-            {spot.district || spot.source_note}
-          </p>
-          <p className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
-            <MapPin className="w-3 h-3 text-[#1F6E3C] shrink-0" />
-            <span>
-              {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
-            </span>
-          </p>
+      <div className="p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs font-semibold text-slate-700 truncate">
+              {spot.district || spot.source_note}
+            </p>
+            <p className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
+              <MapPin className="w-3 h-3 text-[#1F6E3C] shrink-0" />
+              <span>
+                {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
+              </span>
+              {spot.gps_accuracy_meters != null && (
+                <span className="text-[10px] text-emerald-700 font-sans font-bold ml-1">
+                  (±{Math.round(spot.gps_accuracy_meters)}m)
+                </span>
+              )}
+            </p>
+          </div>
+
+          <a
+            href={getGoogleMapsUrl(spot.latitude, spot.longitude)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-green px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            <span className="font-telugu">Visit</span>
+            <ExternalLink className="w-3 h-3 opacity-80" />
+          </a>
         </div>
 
-        <a
-          href={getGoogleMapsUrl(spot.latitude, spot.longitude)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-green px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
-        >
-          <Navigation className="w-3.5 h-3.5" />
-          <span className="font-telugu">Visit</span>
-          <ExternalLink className="w-3 h-3 opacity-80" />
-        </a>
+        {/* Auto-Remove Countdown Strip for Uploaded Live Spots */}
+        {isUpload && remaining && (
+          <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+            <span className="flex items-center gap-1 font-telugu">
+              <Timer className="w-3.5 h-3.5 text-orange-600" />
+              <span>ఈవెంట్ తర్వాత ఆటో-రిమూవ్</span>
+            </span>
+            <span className="font-bold text-orange-700">{remaining}</span>
+          </div>
+        )}
       </div>
     </article>
+  );
+}
+
+function GuidelinesSection() {
+  return (
+    <section className="pt-2 space-y-3.5">
+      {/* Visitor Instructions Card */}
+      <div className="bg-white rounded-2xl border border-[#CFE4CC] p-4 shadow-sm space-y-3">
+        <div className="flex items-center gap-2 border-b border-[#EAF2E8] pb-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[#E8F5E9] text-[#1F6E3C] flex items-center justify-center shrink-0">
+            <Eye className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-telugu font-extrabold text-sm text-[#144322]">
+              సందర్శకులకు ముఖ్య సూచనలు
+            </h3>
+            <p className="text-[11px] font-bold text-slate-500">
+              Important Instructions for Visitors
+            </p>
+          </div>
+        </div>
+
+        <ul className="space-y-2.5 text-xs leading-relaxed">
+          <li className="flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#1F6E3C] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                ఫోటో &amp; అడ్రస్ అసలైనదా లేక డూప్లికేట్‌దా అని సరిగ్గా గమనించండి.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Always verify the uploaded camera image and exact village location carefully before traveling to ensure it is original and not duplicate.
+              </p>
+            </div>
+          </li>
+
+          <li className="flex items-start gap-2">
+            <Clock className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                ప్రారంభ సమయం (Start Time) &amp; ఆటో-రిమూవ్ టైమర్ చూసుకుని బయలుదేరండి.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Uploaded events automatically disappear after the recording dance finishes so your travel time is never wasted going to a completed spot.
+              </p>
+            </div>
+          </li>
+
+          <li className="flex items-start gap-2">
+            <Compass className="w-4 h-4 text-[#1F6E3C] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                మీ గ్రామం పేరుతో సెర్చ్ చేసి దగ్గరలోని గ్రామాలు &amp; దూరం (km) తెలుసుకోండి.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Use the Village Search bar above to see nearby villages sorted by exact distance and tap “Visit” for Google Maps directions.
+              </p>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      {/* Uploader Anti-Fake Instructions Card */}
+      <div className="bg-[#FFF9F2] rounded-2xl border border-orange-200 p-4 shadow-sm space-y-3">
+        <div className="flex items-center gap-2 border-b border-orange-200/70 pb-2.5">
+          <div className="w-8 h-8 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-telugu font-extrabold text-sm text-orange-900">
+              అప్‌లోడ్ చేసే వారికి ముఖ్య సూచనలు
+            </h3>
+            <p className="text-[11px] font-bold text-orange-700/80">
+              Strict Rules for Uploading Locations (No Fake Info!)
+            </p>
+          </div>
+        </div>
+
+        <ul className="space-y-2.5 text-xs leading-relaxed">
+          <li className="flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                దయచేసి నకిలీ సమాచారం లేదా పాత ఫోటోలు అప్‌లోడ్ చేయవద్దు!
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Many people travel from far places just to enjoy our Sankranti 2027 vibes. Fake details waste their time &amp; bring bad feedback to our community page.
+              </p>
+            </div>
+          </li>
+
+          <li className="flex items-start gap-2">
+            <MapPin className="w-4 h-4 text-[#1F6E3C] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                రికార్డింగ్ డాన్స్ జరిగే ఖచ్చితమైన ప్రదేశంలోనే కెమెరా ఫోటో &amp; GPS తీసుకోండి.
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Always stand at the real venue so Exact GPS fetches the right pin and visitors clearly identify the place from your camera photo.
+              </p>
+            </div>
+          </li>
+
+          <li className="flex items-start gap-2">
+            <Timer className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-telugu font-semibold text-slate-800">
+                సరైన ప్రారంభ సమయం (Start Time) ఇవ్వండి — ఈవెంట్ అయ్యాక ఆటోమేటిక్‌గా తొలగించబడుతుంది.
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Enter the accurate Start Time and duration so the post removes itself automatically once the program ends.
+              </p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
   );
 }
 
@@ -104,6 +275,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState(null);
+  const [showAll, setShowAll] = useState(false);
 
   async function runVillageSearch(term) {
     const clean = term.trim();
@@ -136,6 +308,9 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
     setQuery("");
     setSearchResult(null);
   }
+
+  const visibleSpots = showAll ? spots : spots.slice(0, HOME_PREVIEW_COUNT);
+  const hasMore = spots.length > HOME_PREVIEW_COUNT;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -196,7 +371,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
             </button>
           </div>
 
-          {/* Quick Village Chips for Instant Mobile Tap */}
+          {/* Quick Village Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {QUICK_VILLAGES.map((v) => (
               <button
@@ -216,7 +391,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
         </form>
       </div>
 
-      {/* Results Area (NO Big Map — Clean Easy-to-Read Mobile List) */}
+      {/* Results Area */}
       <div className="flex-1 p-3.5 space-y-4">
         {loading ? (
           <div className="py-16 flex flex-col items-center gap-2 text-slate-500">
@@ -236,7 +411,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                 onClick={clearSearch}
                 className="text-xs font-bold text-orange-600 underline"
               >
-                Show All ({spots.length})
+                Back to Home
               </button>
             </div>
 
@@ -246,7 +421,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                   “{searchResult.query}” గ్రామం ఇంకా అప్‌లోడ్ కాలేదు
                 </p>
                 <p className="text-xs text-slate-500">
-                  No spot found for this village yet. Be the first to upload it!
+                  No active spot found for this village yet. Upload it with exact GPS &amp; camera!
                 </p>
                 <button
                   type="button"
@@ -259,7 +434,6 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
               </div>
             ) : (
               <>
-                {/* 1. Matched Village(s) */}
                 <div className="space-y-2.5">
                   <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#1F6E3C] flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5" />
@@ -270,14 +444,11 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                   ))}
                 </div>
 
-                {/* 2. Nearby Villages */}
                 <div className="space-y-2.5 pt-1">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 flex items-center gap-1.5">
                       <Compass className="w-3.5 h-3.5" />
-                      <span>
-                        Nearby Villages ({searchResult.nearby.length})
-                      </span>
+                      <span>Nearby Villages ({searchResult.nearby.length})</span>
                     </h2>
                     <span className="text-[11px] font-telugu text-slate-500">
                       దగ్గరలోని గ్రామాలు
@@ -302,15 +473,17 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
             )}
           </div>
         ) : (
-          /* DEFAULT: Total Recording Dances List */
+          /* HOME PAGE: Show 4 Spots + View All Button */
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-extrabold text-sm text-slate-900">
-                  Total Recording Dances ({spots.length})
+                  {showAll
+                    ? `All Recording Dances (${spots.length})`
+                    : `Featured Recording Dances (${visibleSpots.length} of ${spots.length})`}
                 </h2>
                 <p className="font-telugu text-[11px] text-slate-500">
-                  అన్ని 2027 సంక్రాంతి రికార్డింగ్ డాన్స్ గ్రామాలు
+                  2027 సంక్రాంతి రికార్డింగ్ డాన్స్ గ్రామాలు
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#E9F4E7] text-[#1F6E3C] border border-[#CFE4CC]">
@@ -318,11 +491,37 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
               </span>
             </div>
 
-            {spots.map((spot) => (
+            {visibleSpots.map((spot) => (
               <SpotCard key={spot.id} spot={spot} />
             ))}
+
+            {/* View All / Show Less Toggle Button */}
+            {hasMore && (
+              <button
+                type="button"
+                onClick={() => setShowAll((prev) => !prev)}
+                className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-[#F2F7F1] border-2 border-[#1F6E3C] text-[#1F6E3C] text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+              >
+                {showAll ? (
+                  <>
+                    <ChevronUp className="w-4 h-4" />
+                    <span>Show Less • తక్కువగా చూపించు</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span className="font-telugu">
+                      View All ({spots.length}) • అన్నీ చూడండి
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
+
+        {/* Telugu + English Visitor & Uploader Guidelines Section */}
+        <GuidelinesSection />
       </div>
     </div>
   );

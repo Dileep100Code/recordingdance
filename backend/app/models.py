@@ -15,7 +15,12 @@ class RecordingSpot(Base):
     district = Column(String(120), nullable=True, index=True)
     year = Column(Integer, nullable=False, default=2027, index=True)
 
-    # Static current GPS coordinates captured at upload time (not continuous live tracking)
+    # Event timing & automatic removal after completion
+    start_time = Column(String(16), nullable=True)  # HH:MM (24h, e.g. "20:00")
+    duration_hours = Column(Integer, nullable=False, default=5)
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
+    # Exact static current GPS coordinates captured at upload time
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     gps_accuracy_meters = Column(Float, nullable=True)

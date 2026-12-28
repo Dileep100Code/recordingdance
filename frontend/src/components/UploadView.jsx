@@ -1,24 +1,37 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CheckCircle2,
+  Clock,
   Crosshair,
   Loader2,
   Lock,
   MapPin,
   RefreshCw,
+  ShieldCheck,
   SwitchCamera,
+  Timer,
   Upload,
 } from "lucide-react";
 import { api } from "../lib/api";
 
+const DURATION_OPTIONS = [
+  { hours: 3, label: "3 hrs" },
+  { hours: 5, label: "5 hrs" },
+  { hours: 6, label: "6 hrs" },
+  { hours: 8, label: "8 hrs" },
+];
+
 /**
  * Simple Mobile-Only Camera Upload View (No Login Required):
  * 1. Village Name
- * 2. Camera Photo (strictly live MediaDevices.getUserMedia + canvas — no gallery upload)
- * 3. Current Location (static one-shot GPS snapshot — NOT live tracking)
+ * 2. Start Time + Auto-Remove Duration (removes automatically after event finishes)
+ * 3. Camera Photo (strictly live MediaDevices.getUserMedia + canvas — no gallery upload)
+ * 4. Exact Current Location (high-accuracy static GPS snapshot — NOT continuous live tracking)
+ * 5. Genuine Info Pledge (no fake information!)
  */
 export default function UploadView({ onUploadSuccess, onBack }) {
   const videoRef = useRef(null);
@@ -26,6 +39,9 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   const streamRef = useRef(null);
 
   const [villageName, setVillageName] = useState("");
+  const [startTime, setStartTime] = useState("20:00");
+  const [durationHours, setDurationHours] = useState(5);
+  const [pledgeChecked, setPledgeChecked] = useState(false);
 
   // Camera state
   const [cameraOn, setCameraOn] = useState(false);
@@ -35,7 +51,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   const [photoDataUrl, setPhotoDataUrl] = useState(null);
   const [capturedAt, setCapturedAt] = useState(null);
 
-  // Static Current Location (one-shot snapshot, NOT continuous live location)
+  // Exact Static Current Location
   const [locLoading, setLocLoading] = useState(false);
   const [locError, setLocError] = useState("");
   const [currentLocation, setCurrentLocation] = useState(null);
@@ -130,7 +146,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     stopCamera();
   }
 
-  function fetchCurrentLocationOnce() {
+  function fetchExactCurrentLocation() {
     setLocError("");
     if (!navigator.geolocation) {
       setLocError("GPS location is not supported on this browser.");
@@ -139,22 +155,28 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     setLocLoading(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        const acc = Math.round(pos.coords.accuracy || 0);
         setCurrentLocation({
           latitude: Number(pos.coords.latitude.toFixed(6)),
           longitude: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: Math.round(pos.coords.accuracy || 0),
+          accuracy: acc,
         });
         setLocLoading(false);
+        if (acc > 250) {
+          setLocError(
+            `GPS accuracy is weak (±${acc}m). Step outdoors and tap "Refresh Exact GPS" so visitors reach the exact venue.`
+          );
+        }
       },
       (err) => {
         setLocLoading(false);
         setLocError(
           err.code === 1
-            ? "దయచేసి Location Permission అనుమతించండి."
-            : "ప్రస్తుత లొకేషన్ పొందలేకపోయాము. మళ్ళీ ప్రయత్నించండి."
+            ? "దయచేసి Location Permission అనుమతించండి (Allow GPS permission)."
+            : "ఖచ్చితమైన లొకేషన్ పొందలేకపోయాము. ఆరుబయట నిలబడి మళ్ళీ ప్రయత్నించండి."
         );
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
   }
 
@@ -166,12 +188,28 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       setSubmitError("గ్రామం పేరు వ్రాయండి (Enter village name).");
       return;
     }
+    if (!startTime) {
+      setSubmitError("ప్రారంభ సమయం ఎంచుకోండి (Select event start time).");
+      return;
+    }
     if (!photoDataUrl || !capturedAt) {
-      setSubmitError("ముందుగా కెమెరాతో ఫోటో తీయండి (Take a camera photo first).");
+      setSubmitError("ముందుగా కెమెరాతో ఫోటో తీయండి (Take a real camera photo first).");
       return;
     }
     if (!currentLocation) {
-      setSubmitError("ప్రస్తుత లొకేషన్ పొందండి (Get current location first).");
+      setSubmitError("ఖచ్చితమైన ప్రస్తుత లొకేషన్ తీసుకోండి (Fetch exact current location first).");
+      return;
+    }
+    if (currentLocation.accuracy > 250) {
+      setSubmitError(
+        `GPS accuracy (±${currentLocation.accuracy}m) is too inaccurate. Please refresh outdoors for exact location.`
+      );
+      return;
+    }
+    if (!pledgeChecked) {
+      setSubmitError(
+        "దయచేసి అసలైన సమాచారం అని నిర్ధారణ టిక్ చేయండి (Please confirm genuine information)."
+      );
       return;
     }
 
@@ -179,6 +217,8 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     try {
       const created = await api.uploadSpot({
         village_name: villageName.trim(),
+        start_time: startTime,
+        duration_hours: durationHours,
         latitude: currentLocation.latitude,
         longitude: currentLocation.longitude,
         gps_accuracy_meters: currentLocation.accuracy,
@@ -191,6 +231,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       setPhotoDataUrl(null);
       setCapturedAt(null);
       setCurrentLocation(null);
+      setPledgeChecked(false);
       onUploadSuccess(created);
     } catch (err) {
       setSubmitError(err.message || "Upload failed. Please try again.");
@@ -198,6 +239,15 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       setSubmitting(false);
     }
   }
+
+  const accuracyStatus =
+    !currentLocation
+      ? null
+      : currentLocation.accuracy <= 60
+        ? "exact"
+        : currentLocation.accuracy <= 250
+          ? "ok"
+          : "weak";
 
   return (
     <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -215,12 +265,21 @@ export default function UploadView({ onUploadSuccess, onBack }) {
         </button>
         <div>
           <h2 className="font-telugu font-extrabold text-base text-slate-900">
-            లొకేషన్ అప్‌లోడ్ చేయండి
+            లొకేషన్ అప్‌లోడ్ చేయండి (2027)
           </h2>
           <p className="text-[11px] text-slate-500">
-            Village name + Camera photo + Current location
+            Genuine spots only — auto-removes after event finishes
           </p>
         </div>
+      </div>
+
+      {/* Anti-Fake Reminder Banner */}
+      <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2.5 text-[11px] text-amber-900">
+        <AlertTriangle className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+        <p className="font-telugu leading-relaxed">
+          <strong>నకిలీ వివరాలు అప్‌లోడ్ చేయవద్దు!</strong> చాలా మంది సంక్రాంతి సంబరాలు చూడటానికి
+          దూరం నుండి వస్తారు. ఖచ్చితమైన గ్రామం, సమయం &amp; అసలైన ప్రదేశంలోనే అప్‌లోడ్ చేయండి.
+        </p>
       </div>
 
       {/* 1. VILLAGE NAME */}
@@ -241,19 +300,62 @@ export default function UploadView({ onUploadSuccess, onBack }) {
         />
       </div>
 
-      {/* 2. CAMERA PHOTO (STRICTLY CAMERA ONLY) */}
+      {/* 2. START TIME & AUTO-REMOVE DURATION */}
+      <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-3 shadow-sm">
+        <div className="space-y-1.5">
+          <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
+            <Clock className="w-4 h-4 text-orange-500" />
+            <span>2. ప్రారంభ సమయం (Start Time) *</span>
+          </label>
+          <input
+            type="time"
+            required
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            className="w-full rounded-xl bg-[#F4F8F3] border border-[#CFE0CC] px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-[#1F6E3C]"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-bold text-slate-600 font-telugu flex items-center gap-1.5">
+            <Timer className="w-3.5 h-3.5 text-[#1F6E3C]" />
+            <span>ఆటో-రిమూవ్ సమయం (Auto-remove after event duration):</span>
+          </label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {DURATION_OPTIONS.map((opt) => (
+              <button
+                key={opt.hours}
+                type="button"
+                onClick={() => setDurationHours(opt.hours)}
+                className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                  durationHours === opt.hours
+                    ? "bg-[#1F6E3C] text-white border-[#1F6E3C]"
+                    : "bg-[#F4F8F3] text-slate-700 border-[#CFE0CC]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[10px] text-slate-500 font-telugu">
+            ఈవెంట్ ముగిసిన తర్వాత ఈ పోస్ట్ ఆటోమేటిక్‌గా పేజీ నుండి తొలగించబడుతుంది (సందర్శకుల సమయం వృథా కాకుండా).
+          </p>
+        </div>
+      </div>
+
+      {/* 3. CAMERA PHOTO (STRICTLY CAMERA ONLY) */}
       <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-3 shadow-sm">
         <div className="flex items-center justify-between">
           <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
             <Camera className="w-4 h-4 text-orange-500" />
-            <span>2. కెమెరా ఫోటో (Camera Photo) *</span>
+            <span>3. కెమెరా ఫోటో (Live Camera Photo) *</span>
           </label>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200">
             Camera Only
           </span>
         </div>
 
-        <div className="rounded-xl overflow-hidden bg-slate-900 border border-[#DCE8DA] min-h-[200px] flex items-center justify-center relative">
+        <div className="rounded-xl overflow-hidden bg-slate-900 border border-[#DCE8DA] min-h-[195px] flex items-center justify-center relative">
           {photoDataUrl ? (
             <div className="relative w-full">
               <img
@@ -263,7 +365,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
               />
               <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#1F6E3C] text-white text-[10px] font-bold flex items-center gap-1 shadow">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Photo Ready
+                Original Photo Ready
               </span>
               <button
                 type="button"
@@ -308,7 +410,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                 <Camera className="w-6 h-6 text-orange-500" />
               </div>
               <p className="text-xs text-slate-600 font-telugu">
-                మొబైల్ కెమెరాతో డైరెక్ట్‌గా ఫోటో తీయండి
+                స్టేజ్ / వేదిక స్పష్టంగా కనిపించేలా మొబైల్ కెమెరాతో ఫోటో తీయండి
               </p>
               <button
                 type="button"
@@ -337,42 +439,69 @@ export default function UploadView({ onUploadSuccess, onBack }) {
         <canvas ref={canvasRef} className="hidden" />
       </div>
 
-      {/* 3. CURRENT LOCATION (STATIC SNAPSHOT — NO BIG MAP) */}
+      {/* 4. EXACT CURRENT LOCATION (HIGH ACCURACY STATIC SNAPSHOT) */}
       <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-3 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
             <Crosshair className="w-4 h-4 text-[#1F6E3C]" />
-            <span>3. ప్రస్తుత లొకేషన్ (Current Location) *</span>
+            <span>4. ఖచ్చితమైన లొకేషన్ (Exact Location) *</span>
           </label>
 
           <button
             type="button"
-            onClick={fetchCurrentLocationOnce}
+            onClick={fetchExactCurrentLocation}
             disabled={locLoading}
-            className="btn-green px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
+            className="btn-green px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
           >
             {locLoading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Crosshair className="w-3.5 h-3.5" />
             )}
-            <span>Get Location</span>
+            <span>{currentLocation ? "Refresh GPS" : "Get Exact GPS"}</span>
           </button>
         </div>
 
         {currentLocation ? (
-          <div className="flex items-center justify-between bg-[#EDF7EC] border border-[#C6E3C3] rounded-xl px-3.5 py-2.5">
-            <div className="flex items-center gap-1.5 text-[#1F6E3C] text-xs font-bold">
-              <Lock className="w-3.5 h-3.5" />
-              <span>Location Captured</span>
+          <div
+            className={`rounded-xl px-3.5 py-2.5 border space-y-1 ${
+              accuracyStatus === "exact"
+                ? "bg-[#EDF7EC] border-[#C6E3C3]"
+                : accuracyStatus === "ok"
+                  ? "bg-amber-50 border-amber-200"
+                  : "bg-rose-50 border-rose-200"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span
+                className={`flex items-center gap-1.5 text-xs font-bold ${
+                  accuracyStatus === "exact"
+                    ? "text-[#1F6E3C]"
+                    : accuracyStatus === "ok"
+                      ? "text-amber-800"
+                      : "text-rose-700"
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {accuracyStatus === "exact"
+                    ? "Exact GPS Locked"
+                    : accuracyStatus === "ok"
+                      ? "GPS Captured (Tap Refresh for tighter accuracy)"
+                      : "Low Accuracy — Refresh Outdoors"}
+                </span>
+              </span>
+              <span className="text-[11px] font-extrabold text-slate-700">
+                ±{currentLocation.accuracy}m
+              </span>
             </div>
-            <span className="font-mono text-[11px] font-bold text-slate-700">
+            <p className="font-mono text-[11px] text-slate-600">
               {currentLocation.latitude}, {currentLocation.longitude}
-            </span>
+            </p>
           </div>
         ) : (
           <p className="text-xs text-slate-500 bg-[#F4F8F3] border border-dashed border-[#CFE0CC] rounded-xl p-3 text-center font-telugu">
-            “Get Location” నొక్కి ప్రస్తుత లొకేషన్ తీసుకోండి (లైవ్ లొకేషన్ కాదు).
+            “Get Exact GPS” నొక్కి ఈవెంట్ జరిగే ఖచ్చితమైన లొకేషన్ తీసుకోండి (లైవ్ ట్రాకింగ్ కాదు).
           </p>
         )}
 
@@ -383,6 +512,24 @@ export default function UploadView({ onUploadSuccess, onBack }) {
           </p>
         )}
       </div>
+
+      {/* 5. HONESTY / ANTI-FAKE PLEDGE */}
+      <label className="bg-white rounded-2xl border border-[#DCE8DA] p-3.5 flex items-start gap-3 cursor-pointer shadow-sm">
+        <input
+          type="checkbox"
+          checked={pledgeChecked}
+          onChange={(e) => setPledgeChecked(e.target.checked)}
+          className="mt-1 w-4 h-4 accent-[#1F6E3C] shrink-0"
+        />
+        <span className="text-[11px] leading-relaxed text-slate-700 font-telugu">
+          <strong className="text-[#1F6E3C] flex items-center gap-1 mb-0.5">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>అసలైన సమాచార హామీ (Genuine Info Pledge)</span>
+          </strong>
+          నేను ఇచ్చిన గ్రామం పేరు, స్టార్ట్ టైమ్, కెమెరా ఫోటో &amp; ఖచ్చితమైన లొకేషన్ అన్నీ నిజమైనవే.
+          సందర్శకుల సమయం వృథా అయ్యేలా నకిలీ సమాచారం ఇవ్వడం లేదు.
+        </span>
+      </label>
 
       {submitError && (
         <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-medium flex items-start gap-2 font-telugu">
