@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -27,11 +27,6 @@ import { formatBilingualVillage } from "../lib/telugu";
 
 const MAX_UPLOAD_EDGE = 2048;
 
-/**
- * Render an ImageBitmap or HTMLVideoElement onto a crisp high-res JPEG DataURL,
- * applying optional digital zoom crop (when hardware zoom is unavailable)
- * and capping max dimension at 2048px so images stay razor-sharp AND safely under Vercel's 4.5MB limit.
- */
 function encodeSharpJpeg(source, srcW, srcH, digitalZoom = 1) {
   const z = Math.max(1, digitalZoom);
   const cropW = Math.round(srcW / z);
@@ -55,7 +50,6 @@ function encodeSharpJpeg(source, srcW, srcH, digitalZoom = 1) {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
 
-  // Use high JPEG quality (0.92); step down slightly only if payload is unusually large (> 2.8MB base64)
   let dataUrl = canvas.toDataURL("image/jpeg", 0.92);
   if (dataUrl.length > 3_400_000) {
     dataUrl = canvas.toDataURL("image/jpeg", 0.85);
@@ -63,18 +57,6 @@ function encodeSharpJpeg(source, srcW, srcH, digitalZoom = 1) {
   return { dataUrl, width: outW, height: outH };
 }
 
-/**
- * Mobile-Only Camera Upload View (No Login Required):
- * 1. Village Name (auto-formats English into "తెలుగు (English)" with live preview)
- * 2. Start Time (automatically removes after 3 hours)
- * 3. Full-Screen High-Clarity Camera ONLY:
- *    - Requests max sensor resolution (up to 4K) + continuous autofocus
- *    - Uses ImageCapture.takePhoto() hardware still-photo pipeline when supported for native sharpness
- *    - Real Hardware Zoom In / Zoom Out + Pinch-to-Zoom + 1x / 2x / 3x presets + Tap-to-Focus + Flash
- *    - After capture shows Wrong (✕) / Right (✓) confirmation icons
- * 4. Exact Current Location (high-accuracy static GPS snapshot — NOT live tracking)
- * 5. Genuine Info Pledge
- */
 export default function UploadView({ onUploadSuccess, onBack }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -88,6 +70,8 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   // Full-screen camera modal state
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [cameraLoading, setCameraLoading] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
   const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [facingMode, setFacingMode] = useState("environment");
@@ -102,7 +86,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   });
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [focusRing, setFocusRing] = useState(null); // { x, y }
+  const [focusRing, setFocusRing] = useState(null);
   const [resolutionLabel, setResolutionLabel] = useState("");
 
   // Pending preview inside full-screen camera (before Right ✓ / Wrong ✕ confirmation)
@@ -124,7 +108,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
 
   const bilingualPreview = formatBilingualVillage(villageName);
 
-  function stopCameraStream() {
+  const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -132,12 +116,58 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setVideoReady(false);
     setTorchOn(false);
-  }
+  }, []);
 
   useEffect(() => {
     return () => stopCameraStream();
-  }, []);
+  }, [stopCameraStream]);
+
+  // Reliably bind active MediaStream to <video> whenever modal opens or stream updates (fixes black screen!)
+  useEffect(() => {
+    if (!cameraModalOpen || pendingPreviewUrl) return;
+    const videoEl = videoRef.current;
+    const stream = streamRef.current;
+    if (!videoEl || !stream) return;
+
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.setAttribute("playsinline", "true");
+    videoEl.setAttribute("webkit-playsinline", "true");
+
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
+    }
+
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Retry once metadata finishes loading
+      });
+    }
+  }, [cameraModalOpen, pendingPreviewUrl, streamVersion]);
+
+  function handleVideoPlaying() {
+    const videoEl = videoRef.current;
+    if (videoEl && videoEl.videoWidth > 0) {
+      setVideoReady(true);
+      setResolutionLabel(`${videoEl.videoWidth}×${videoEl.videoHeight}`);
+    }
+
+    // Gently enable continuous autofocus AFTER frames are already flowing cleanly
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (track && typeof track.getCapabilities === "function") {
+      try {
+        const caps = track.getCapabilities();
+        if (caps.focusMode?.includes("continuous")) {
+          track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+        }
+      } catch {
+        // safe ignore
+      }
+    }
+  }
 
   async function applyZoomLevel(nextZoom) {
     const clamped = Number(
@@ -150,7 +180,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       try {
         await track.applyConstraints({ advanced: [{ zoom: clamped }] });
       } catch {
-        // Fallback smoothly if device rejects intermediate step
+        // ignore unsupported intermediate value
       }
     }
   }
@@ -179,18 +209,16 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     if (!track || typeof track.getCapabilities !== "function") return;
     try {
       const caps = track.getCapabilities();
-      if (caps.focusMode && caps.focusMode.includes("single-shot")) {
+      if (caps.focusMode?.includes("single-shot")) {
         await track.applyConstraints({ advanced: [{ focusMode: "single-shot" }] });
         if (caps.focusMode.includes("continuous")) {
           setTimeout(() => {
             track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
           }, 500);
         }
-      } else if (caps.focusMode && caps.focusMode.includes("continuous")) {
-        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
       }
     } catch {
-      // Some browsers ignore manual focus triggers safely
+      // safe ignore
     }
   }
 
@@ -222,6 +250,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     setPendingPreviewUrl(null);
     setPendingCaptureTime(null);
     setPendingResInfo("");
+    setVideoReady(false);
     setCameraLoading(true);
     stopCameraStream();
 
@@ -234,26 +263,22 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     }
 
     try {
-      // Request highest crystal-clear camera resolution (4K -> 1080p -> default)
+      // Use universally-supported 1080p live preview (avoids Android 4K black screen!)
+      // while ImageCapture.takePhoto() still captures full native sensor clarity on shutter.
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: requestedFacing },
-            width: { ideal: 3840 },
-            height: { ideal: 2160 },
-            frameRate: { ideal: 30 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
           },
           audio: false,
         });
       } catch {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: { ideal: requestedFacing },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
-            },
+            video: { facingMode: { ideal: requestedFacing } },
             audio: false,
           });
         } catch {
@@ -264,31 +289,31 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       streamRef.current = stream;
       const track = stream.getVideoTracks()[0];
 
-      // Enable continuous autofocus, auto-exposure, auto-white-balance & inspect zoom/torch capabilities
+      // Inspect hardware zoom & torch capabilities without stalling initial frame startup
       if (track && typeof track.getCapabilities === "function") {
-        const caps = track.getCapabilities();
-        const adv = {};
-        if (caps.focusMode?.includes("continuous")) adv.focusMode = "continuous";
-        if (caps.exposureMode?.includes("continuous")) adv.exposureMode = "continuous";
-        if (caps.whiteBalanceMode?.includes("continuous")) adv.whiteBalanceMode = "continuous";
-        if (Object.keys(adv).length > 0) {
-          track.applyConstraints({ advanced: [adv] }).catch(() => {});
-        }
-
-        if (caps.zoom && typeof caps.zoom.min === "number" && typeof caps.zoom.max === "number" && caps.zoom.max > caps.zoom.min) {
-          const minZ = Number(caps.zoom.min);
-          const maxZ = Math.min(8, Number(caps.zoom.max));
-          const stepZ = Number(caps.zoom.step) || 0.1;
-          setZoomRange({ min: minZ, max: maxZ, step: stepZ, hardware: true });
-          const startZ = minZ <= 1 && maxZ >= 1 ? 1 : minZ;
-          setZoom(startZ);
-        } else {
-          // Graceful high-res sensor crop zoom fallback (e.g., iOS Safari)
+        try {
+          const caps = track.getCapabilities();
+          if (
+            caps.zoom &&
+            typeof caps.zoom.min === "number" &&
+            typeof caps.zoom.max === "number" &&
+            caps.zoom.max > caps.zoom.min
+          ) {
+            const minZ = Number(caps.zoom.min);
+            const maxZ = Math.min(8, Number(caps.zoom.max));
+            const stepZ = Number(caps.zoom.step) || 0.1;
+            setZoomRange({ min: minZ, max: maxZ, step: stepZ, hardware: true });
+            setZoom(minZ <= 1 && maxZ >= 1 ? 1 : minZ);
+          } else {
+            setZoomRange({ min: 1, max: 4, step: 0.1, hardware: false });
+            setZoom(1);
+          }
+          setTorchSupported(Boolean(caps.torch));
+        } catch {
           setZoomRange({ min: 1, max: 4, step: 0.1, hardware: false });
           setZoom(1);
+          setTorchSupported(false);
         }
-
-        setTorchSupported(Boolean(caps.torch));
       } else {
         setZoomRange({ min: 1, max: 4, step: 0.1, hardware: false });
         setZoom(1);
@@ -296,20 +321,12 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       }
 
       const settings = track?.getSettings?.() || {};
-      if (settings.width && settings.height) {
-        setResolutionLabel(`${settings.width}×${settings.height}`);
-      } else {
-        setResolutionLabel("HD Live");
-      }
+      setResolutionLabel(
+        settings.width && settings.height ? `${settings.width}×${settings.height}` : "HD Live"
+      );
 
       setCameraModalOpen(true);
-
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      });
+      setStreamVersion((v) => v + 1);
     } catch (err) {
       setCameraModalOpen(false);
       setCameraError(
@@ -339,7 +356,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     const video = videoRef.current;
     const track = streamRef.current?.getVideoTracks()?.[0];
     if (!video || !track || video.videoWidth === 0) {
-      setCameraError("Camera is focusing — wait 1 second and tap shutter again.");
+      setCameraError("Camera is still starting — wait 1 second and tap shutter again.");
       return;
     }
 
@@ -348,31 +365,20 @@ export default function UploadView({ onUploadSuccess, onBack }) {
       let result = null;
       const softwareZoom = zoomRange.hardware ? 1 : zoom;
 
-      // 1. Prefer native hardware still-photo pipeline (ImageCapture.takePhoto) for full sensor sharpness & HDR!
+      // 1. Prefer native hardware still-photo pipeline (ImageCapture.takePhoto) for full sensor sharpness & HDR
       if (typeof window.ImageCapture === "function") {
         try {
           const imageCapture = new window.ImageCapture(track);
-          let photoSettings = {};
-          if (typeof imageCapture.getPhotoCapabilities === "function") {
-            const pCaps = await imageCapture.getPhotoCapabilities().catch(() => null);
-            if (pCaps?.imageWidth?.max && pCaps?.imageHeight?.max) {
-              photoSettings = {
-                imageWidth: pCaps.imageWidth.max,
-                imageHeight: pCaps.imageHeight.max,
-              };
-            }
-          }
-          const blob = await imageCapture.takePhoto(photoSettings);
+          const blob = await imageCapture.takePhoto();
           const bitmap = await createImageBitmap(blob);
           result = encodeSharpJpeg(bitmap, bitmap.width, bitmap.height, softwareZoom);
           bitmap.close?.();
         } catch {
-          // Fall back smoothly to full-resolution video frame capture
           result = null;
         }
       }
 
-      // 2. Fallback: high-resolution native video frame capture
+      // 2. Fallback: high-resolution live video frame capture
       if (!result) {
         result = encodeSharpJpeg(video, video.videoWidth, video.videoHeight, softwareZoom);
       }
@@ -766,7 +772,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
         </button>
       </form>
 
-      {/* TRUE FULL-SCREEN HIGH-CLARITY CAMERA WITH ZOOM IN / ZOOM OUT, TAP-TO-FOCUS, TORCH & WRONG/RIGHT ICONS */}
+      {/* TRUE FULL-SCREEN HIGH-CLARITY CAMERA */}
       {cameraModalOpen && (
         <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between h-[100dvh] w-screen select-none">
           {/* Top Camera Bar */}
@@ -826,7 +832,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
             </div>
           </div>
 
-          {/* Center Full-Size Viewfinder (with Tap-to-Focus & Pinch-to-Zoom) or Captured Full Photo */}
+          {/* Center Full-Size Viewfinder */}
           <div
             onClick={handleTapToFocus}
             onTouchStart={handleTouchStart}
@@ -841,18 +847,32 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                 className="w-full h-full object-contain"
               />
             ) : (
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                style={
-                  !zoomRange.hardware && zoom > 1
-                    ? { transform: `scale(${zoom})`, transformOrigin: "center center" }
-                    : undefined
-                }
-                className="w-full h-full object-cover transition-transform duration-75"
-              />
+              <>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedMetadata={(e) => {
+                    e.currentTarget.play().catch(() => {});
+                  }}
+                  onPlaying={handleVideoPlaying}
+                  style={
+                    !zoomRange.hardware && zoom > 1
+                      ? { transform: `scale(${zoom})`, transformOrigin: "center center" }
+                      : undefined
+                  }
+                  className="w-full h-full object-cover transition-transform duration-75"
+                />
+                {!videoReady && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-white pointer-events-none">
+                    <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
+                    <span className="text-xs font-semibold font-telugu">
+                      కెమెరా ప్రారంభమవుతోంది...
+                    </span>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Animated Focus Reticle on Tap */}
@@ -868,7 +888,6 @@ export default function UploadView({ onUploadSuccess, onBack }) {
           <div className="relative z-20 px-5 pb-7 pt-4 bg-gradient-to-t from-black/90 via-black/60 to-transparent space-y-4">
             {pendingPreviewUrl ? (
               <div className="flex items-center justify-around max-w-xs mx-auto">
-                {/* Wrong Icon (Retake) */}
                 <button
                   type="button"
                   onClick={handleRejectPhotoRetake}
@@ -883,7 +902,6 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                   </span>
                 </button>
 
-                {/* Right Icon (Confirm Photo) */}
                 <button
                   type="button"
                   onClick={handleConfirmPhoto}
@@ -900,7 +918,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
               </div>
             ) : (
               <>
-                {/* Zoom Controls: Presets + Zoom Out (−) / Slider / Zoom In (+) */}
+                {/* Zoom Controls */}
                 <div className="max-w-sm mx-auto space-y-2.5">
                   <div className="flex items-center justify-center gap-2">
                     {zoomPresets.map((preset) => {
