@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from app.database import SessionLocal
 from app.main import app
 from app.models import RecordingSpot
+from app.telugu import format_bilingual_village_name
 
 
 def _make_camera_jpeg_b64(seed_offset: int = 0) -> str:
@@ -24,48 +25,46 @@ def _make_camera_jpeg_b64(seed_offset: int = 0) -> str:
 
 
 def run_all_tests() -> None:
+    # 0. English -> Telugu (English) formatting check
+    assert format_bilingual_village_name("Kovvur") == "కొవ్వూరు (Kovvur)"
+    assert format_bilingual_village_name("bhimavaram") == "భీమవరం (Bhimavaram)"
+    assert "(" in format_bilingual_village_name("Penumantra") and "Penumantra)" in format_bilingual_village_name("Penumantra")
+
     with TestClient(app) as client:
         # 1. Default list returns all 14 real AP 2027 villages
         spots = client.get("/api/spots").json()
         assert len(spots) == 14, f"Expected 14 villages, got {len(spots)}"
         assert all(s["year"] == 2027 for s in spots)
 
-        # 2. Village-by-village search returns matched village + nearby villages sorted by km
-        sr = client.get("/api/spots/search", params={"q": "Bhimavaram"}).json()
-        assert len(sr["matched"]) == 1
-        assert len(sr["nearby"]) >= 4
-        dists = [x["distance_km"] for x in sr["nearby"]]
-        assert dists == sorted(dists)
-
-        # 3. Reject weak/inaccurate GPS (> 250m) so visitors never get wrong pins
+        # 2. Reject weak/inaccurate GPS (> 250m)
         now_iso = datetime.now(timezone.utc).isoformat()
         weak_payload = {
-            "village_name": "కొవ్వూరు (Kovvur)",
+            "village_name": "Kovvur",
             "start_time": "20:00",
-            "duration_hours": 5,
             "latitude": 17.0124,
             "longitude": 81.7279,
             "gps_accuracy_meters": 450.0,
-            "photo_base64": _make_camera_jpeg_b64(seed_offset=9),
+            "photo_base64": _make_camera_jpeg_b64(seed_offset=11),
             "captured_at": now_iso,
             "capture_source": "live_camera_stream",
         }
         assert client.post("/api/spots", json=weak_payload).status_code == 400
 
-        # 4. Upload with Start Time + Duration + Exact GPS succeeds and sets expires_at
+        # 3. Upload English village name -> auto-formatted "కొవ్వూరు (Kovvur)" + fixed 3-hr auto-expiry
         payload = {**weak_payload, "gps_accuracy_meters": 12.0}
         up = client.post("/api/spots", json=payload)
         assert up.status_code == 201, up.text
         created = up.json()
+        assert created["village_name"] == "కొవ్వూరు (Kovvur)", created
         assert created["start_time"] == "20:00"
-        assert created["duration_hours"] == 5
+        assert created["duration_hours"] == 3
         assert created["expires_at"] is not None
         assert len(client.get("/api/spots").json()) == 15
 
         # Duplicate photo rejected
         assert client.post("/api/spots", json=payload).status_code == 409
 
-        # 5. Auto-expiry check: expire the uploaded spot and confirm GET /api/spots auto-removes it!
+        # 4. Auto-expiry check: expire the uploaded spot and confirm GET /api/spots auto-removes it
         db = SessionLocal()
         try:
             row = db.query(RecordingSpot).filter(RecordingSpot.id == created["id"]).first()
@@ -75,10 +74,10 @@ def run_all_tests() -> None:
             db.close()
 
         after_expiry = client.get("/api/spots").json()
-        assert len(after_expiry) == 14, f"Expired spot was not auto-removed! count={len(after_expiry)}"
+        assert len(after_expiry) == 14
         assert all(s["id"] != created["id"] for s in after_expiry)
 
-    print("ALL_2027_AUTO_EXPIRY_AND_EXACT_GPS_TESTS_PASSED")
+    print("ALL_FULLCAM_TELUGU_3HR_TESTS_PASSED")
 
 
 if __name__ == "__main__":

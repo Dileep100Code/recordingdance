@@ -24,9 +24,11 @@ from app.schemas import SpotOut, SpotUploadCreate, VillageSearchResponse
 from app.security import get_client_ip, rate_limiter
 from app.seed import seed_real_2027_spots
 from app.storage import store_event_photo
+from app.telugu import format_bilingual_village_name
 
 
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
+AUTO_REMOVE_HOURS = 3
 _initialized = False
 
 
@@ -129,7 +131,7 @@ def _to_spot_out(
         district=spot.district,
         year=spot.year,
         start_time=spot.start_time,
-        duration_hours=spot.duration_hours or 5,
+        duration_hours=spot.duration_hours or AUTO_REMOVE_HOURS,
         expires_at=spot.expires_at,
         latitude=spot.latitude,
         longitude=spot.longitude,
@@ -289,14 +291,15 @@ def upload_spot(
             )
 
     photo_url, _provider = store_event_photo(img_bundle.jpeg_bytes, prefix="rd2027")
-    expires_at = compute_event_expiry_utc(payload.start_time, payload.duration_hours)
+    expires_at = compute_event_expiry_utc(payload.start_time, AUTO_REMOVE_HOURS)
+    formatted_village = format_bilingual_village_name(payload.village_name)
 
     spot = RecordingSpot(
-        village_name=payload.village_name.strip(),
+        village_name=formatted_village,
         district=None,
         year=2027,
         start_time=payload.start_time,
-        duration_hours=payload.duration_hours,
+        duration_hours=AUTO_REMOVE_HOURS,
         expires_at=expires_at,
         latitude=payload.latitude,
         longitude=payload.longitude,
@@ -305,7 +308,7 @@ def upload_spot(
         image_sha256=img_bundle.sha256,
         image_dhash=img_bundle.dhash,
         source_type="user_upload",
-        source_note="Camera Verified Upload • Auto-Removes After Event",
+        source_note="Camera Verified Upload • Auto-Removes in 3 hrs",
         captured_at=payload.captured_at,
     )
     db.add(spot)

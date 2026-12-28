@@ -83,12 +83,12 @@ def decode_and_validate_camera_image(photo_base64: str) -> VerifiedImageBundle:
         )
 
     rgb = img.convert("RGB")
-    rgb.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+    rgb.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
 
     dhash = compute_dhash(rgb)
 
     out_buf = io.BytesIO()
-    rgb.save(out_buf, format="JPEG", quality=85, optimize=True)
+    rgb.save(out_buf, format="JPEG", quality=86, optimize=True)
     clean_jpeg = out_buf.getvalue()
     sha256 = hashlib.sha256(clean_jpeg).hexdigest()
 

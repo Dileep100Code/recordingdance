@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 class SpotUploadCreate(BaseModel):
     village_name: str = Field(..., min_length=2, max_length=160)
     start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
-    duration_hours: int = Field(default=5, ge=1, le=12)
     latitude: float = Field(..., ge=-90.0, le=90.0)
     longitude: float = Field(..., ge=-180.0, le=180.0)
     gps_accuracy_meters: Optional[float] = Field(default=None, ge=0.0, le=50000.0)
@@ -21,7 +20,7 @@ class SpotOut(BaseModel):
     district: Optional[str] = None
     year: int
     start_time: Optional[str] = None
-    duration_hours: int = 5
+    duration_hours: int = 3
     expires_at: Optional[datetime] = None
     latitude: float
     longitude: float

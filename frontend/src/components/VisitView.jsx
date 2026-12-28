@@ -6,9 +6,11 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
   Compass,
   ExternalLink,
   Eye,
+  Globe,
   Loader2,
   MapPin,
   Navigation,
@@ -258,14 +260,58 @@ function GuidelinesSection() {
             <Timer className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <p className="font-telugu font-semibold text-slate-800">
-                సరైన ప్రారంభ సమయం (Start Time) ఇవ్వండి — ఈవెంట్ అయ్యాక ఆటోమేటిక్‌గా తొలగించబడుతుంది.
+                సరైన ప్రారంభ సమయం (Start Time) ఇవ్వండి — 3 గంటల్లో ఆటోమేటిక్‌గా తొలగించబడుతుంది.
               </p>
               <p className="text-[11px] text-slate-600">
-                Enter the accurate Start Time and duration so the post removes itself automatically once the program ends.
+                Enter the accurate Start Time — every uploaded listing automatically removes itself after 3 hours so visitors never visit an empty ground.
               </p>
             </div>
           </li>
         </ul>
+      </div>
+
+      {/* Diginovas IT Solutions Partner Card */}
+      <div className="rounded-2xl bg-gradient-to-br from-[#133A1E] via-[#1B4F29] to-[#0F2C17] text-white p-4 shadow-md border border-[#2E7D46]/50 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0">
+              <Code2 className="w-5 h-5 text-amber-300" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                For Any IT Solutions
+              </p>
+              <h3 className="font-extrabold text-base text-white">Diginovas</h3>
+            </div>
+          </div>
+
+          <a
+            href="https://diginovas.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#11331A] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>diginovas.in</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+
+        <p className="text-xs text-emerald-100/90 leading-relaxed">
+          Need a website, mobile app, custom software, or digital solution for your business? Connect with <strong className="text-amber-200">Diginovas</strong> for complete end-to-end IT solutions.
+        </p>
+        <p className="font-telugu text-[11px] text-emerald-200/90 leading-relaxed">
+          వెబ్‌సైట్లు, మొబైల్ యాప్స్, సాఫ్ట్‌వేర్ &amp; అన్ని రకాల IT సొల్యూషన్స్ కోసం{" "}
+          <a
+            href="https://diginovas.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline font-bold text-amber-200"
+          >
+            diginovas.in
+          </a>{" "}
+          ను సందర్శించండి.
+        </p>
       </div>
     </section>
   );
