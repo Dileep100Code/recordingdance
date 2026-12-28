@@ -47,6 +47,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getVapidPublicKey: () => apiFetch("/api/push/vapid-public-key"),
+
+  subscribePush: (subscription) =>
+    apiFetch("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify(subscription),
+    }),
+
+  unsubscribePush: (endpoint) =>
+    apiFetch("/api/push/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({ endpoint }),
+    }),
 };
 
 export function getGoogleMapsUrl(lat, lng) {

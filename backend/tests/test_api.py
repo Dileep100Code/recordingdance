@@ -77,7 +77,26 @@ def run_all_tests() -> None:
         assert len(after_expiry) == 14
         assert all(s["id"] != created["id"] for s in after_expiry)
 
-    print("ALL_FULLCAM_TELUGU_3HR_TESTS_PASSED")
+        # 5. Web Push Subscription Lifecycle (no phone number / no login)
+        vk = client.get("/api/push/vapid-public-key")
+        assert vk.status_code == 200 and "public_key" in vk.json()
+
+        sub_ep = "https://fcm.googleapis.com/fcm/send/test-device-2027"
+        sub_res = client.post(
+            "/api/push/subscribe",
+            json={
+                "endpoint": sub_ep,
+                "keys": {
+                    "p256dh": "BTestPublicKey1234567890abcdef",
+                    "auth": "TestAuthSecret123",
+                },
+            },
+        )
+        assert sub_res.status_code == 201, sub_res.text
+        unsub_res = client.post("/api/push/unsubscribe", json={"endpoint": sub_ep})
+        assert unsub_res.status_code == 200
+
+    print("ALL_PUSH_AND_FULLCAM_TESTS_PASSED")
 
 
 if __name__ == "__main__":

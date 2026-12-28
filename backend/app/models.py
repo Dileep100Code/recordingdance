@@ -36,3 +36,14 @@ class RecordingSpot(Base):
 
     captured_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    endpoint = Column(Text, unique=True, nullable=False)
+    p256dh = Column(String(255), nullable=False)
+    auth = Column(String(255), nullable=False)
+    user_agent = Column(String(300), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

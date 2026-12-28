@@ -11,3 +11,4 @@ python-multipart>=0.0.17
 cloudinary>=1.41.0
 python-dotenv>=1.0.1
 httpx>=0.28.0
+pywebpush>=2.0.3

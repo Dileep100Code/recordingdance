@@ -40,3 +40,17 @@ class VillageSearchResponse(BaseModel):
     anchor_village: Optional[str] = None
     matched: list[SpotOut]
     nearby: list[SpotOut]
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(..., min_length=10)
+    auth: str = Field(..., min_length=6)
+
+
+class PushSubscribePayload(BaseModel):
+    endpoint: str = Field(..., min_length=10)
+    keys: PushKeys
+
+
+class PushUnsubscribePayload(BaseModel):
+    endpoint: str = Field(..., min_length=10)

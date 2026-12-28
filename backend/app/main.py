@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -19,8 +19,15 @@ from app.anti_fake import (
 )
 from app.config import IS_VERCEL, UPLOAD_DIR, settings
 from app.database import Base, SessionLocal, engine, get_db
-from app.models import RecordingSpot
-from app.schemas import SpotOut, SpotUploadCreate, VillageSearchResponse
+from app.models import PushSubscription, RecordingSpot
+from app.push import send_new_spot_push_notifications
+from app.schemas import (
+    PushSubscribePayload,
+    PushUnsubscribePayload,
+    SpotOut,
+    SpotUploadCreate,
+    VillageSearchResponse,
+)
 from app.security import get_client_ip, rate_limiter
 from app.seed import seed_real_2027_spots
 from app.storage import store_event_photo
@@ -314,7 +321,66 @@ def upload_spot(
     db.add(spot)
     db.commit()
     db.refresh(spot)
+
+    # Trigger YouTube-style mobile Web Push notifications to all opted-in devices
+    try:
+        send_new_spot_push_notifications(db, spot)
+    except Exception:
+        pass
+
     return _to_spot_out(spot)
+
+
+# --- Mobile Web Push Notification Endpoints (No phone number / No login) ---
+@app.get("/api/push/vapid-public-key")
+def get_vapid_public_key(db: Session = Depends(get_db)):
+    ensure_db_initialized()
+    sub_count = db.query(func.count(PushSubscription.id)).scalar() or 0
+    return {
+        "enabled": bool(settings.VAPID_PUBLIC_KEY and settings.VAPID_PRIVATE_KEY),
+        "public_key": settings.VAPID_PUBLIC_KEY,
+        "subscribers": sub_count,
+    }
+
+
+@app.post("/api/push/subscribe", status_code=201)
+def subscribe_push(
+    payload: PushSubscribePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    ensure_db_initialized()
+    existing = (
+        db.query(PushSubscription)
+        .filter(PushSubscription.endpoint == payload.endpoint)
+        .first()
+    )
+    ua = (request.headers.get("user-agent") or "")[:300]
+    if existing:
+        existing.p256dh = payload.keys.p256dh
+        existing.auth = payload.keys.auth
+        existing.user_agent = ua
+    else:
+        db.add(
+            PushSubscription(
+                endpoint=payload.endpoint,
+                p256dh=payload.keys.p256dh,
+                auth=payload.keys.auth,
+                user_agent=ua,
+            )
+        )
+    db.commit()
+    return {"status": "subscribed"}
+
+
+@app.post("/api/push/unsubscribe")
+def unsubscribe_push(payload: PushUnsubscribePayload, db: Session = Depends(get_db)):
+    ensure_db_initialized()
+    db.query(PushSubscription).filter(
+        PushSubscription.endpoint == payload.endpoint
+    ).delete()
+    db.commit()
+    return {"status": "unsubscribed"}
 
 
 # Serve built Vite SPA fallback if requests reach FastAPI directly
@@ -327,6 +393,29 @@ if (_STATIC_ROOT / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(_STATIC_ROOT / "assets")), name="spa-assets")
 if (_STATIC_ROOT / "images").exists():
     app.mount("/images", StaticFiles(directory=str(_STATIC_ROOT / "images")), name="spa-images")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def serve_service_worker():
+    sw_file = _STATIC_ROOT / "sw.js"
+    if sw_file.exists():
+        return FileResponse(
+            str(sw_file),
+            media_type="application/javascript",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Service-Worker-Allowed": "/",
+            },
+        )
+    raise HTTPException(status_code=404, detail="Service worker not found")
+
+
+@app.get("/manifest.json", include_in_schema=False)
+def serve_manifest():
+    mf = _STATIC_ROOT / "manifest.json"
+    if mf.exists():
+        return FileResponse(str(mf), media_type="application/manifest+json")
+    raise HTTPException(status_code=404, detail="Manifest not found")
 
 
 @app.get("/", include_in_schema=False)
