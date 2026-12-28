@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -235,3 +237,23 @@ def upload_spot(
     db.commit()
     db.refresh(spot)
     return _to_spot_out(spot)
+
+
+# Serve built Vite SPA fallback if requests reach FastAPI directly
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_FRONTEND_DIST = _REPO_ROOT / "frontend" / "dist"
+_PUBLIC_DIR = _REPO_ROOT / "public"
+_STATIC_ROOT = _PUBLIC_DIR if (_PUBLIC_DIR / "index.html").exists() else _FRONTEND_DIST
+
+if (_STATIC_ROOT / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(_STATIC_ROOT / "assets")), name="spa-assets")
+if (_STATIC_ROOT / "images").exists():
+    app.mount("/images", StaticFiles(directory=str(_STATIC_ROOT / "images")), name="spa-images")
+
+
+@app.get("/", include_in_schema=False)
+def serve_spa_root():
+    index_file = _STATIC_ROOT / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file))
+    return {"status": "ok", "message": "Sankranti 2027 Recording Dance API"}
