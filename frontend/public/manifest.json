@@ -1,0 +1,17 @@
+{
+  "name": "Sankranti 2027 Recording Dance",
+  "short_name": "Sankranti 2027",
+  "description": "Visit & Upload verified 2027 Sankranti Recording Dance locations.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6FAF5",
+  "theme_color": "#1F5E2E",
+  "icons": [
+    {
+      "src": "/images/sankranti-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
