@@ -3,25 +3,22 @@ import { Bell, Loader2, X } from "lucide-react";
 
 /**
  * Cookie-consent-style mobile notification prompt banner.
- * Appears smoothly at the bottom of the screen so visitors can accept
- * YouTube-style display notifications in one tap (no phone number needed).
+ * Calls onAccept synchronously on tap so the native mobile OS permission popup fires directly.
  */
 export default function NotificationPromptBanner({ visible, onAccept, onDismiss }) {
   const [busy, setBusy] = useState(false);
 
   if (!visible) return null;
 
-  async function handleAllow() {
+  function handleAllowClick() {
+    // Call onAccept synchronously BEFORE any async pause so mobile preserves user gesture!
+    const promise = onAccept();
     setBusy(true);
-    try {
-      await onAccept();
-    } finally {
-      setBusy(false);
-    }
+    Promise.resolve(promise).finally(() => setBusy(false));
   }
 
   return (
-    <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-[404px] animate-in fade-in">
+    <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-[404px]">
       <div className="bg-white rounded-2xl border-2 border-[#1F6E3C]/25 shadow-[0_18px_45px_-10px_rgba(16,42,24,0.32)] p-4 space-y-3">
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-start gap-3">
@@ -30,14 +27,14 @@ export default function NotificationPromptBanner({ visible, onAccept, onDismiss 
             </div>
             <div className="space-y-0.5">
               <h3 className="font-extrabold text-sm text-slate-900 leading-snug">
-                Allow Live Upload Notifications?
+                Allow Mobile Notifications?
               </h3>
               <p className="font-telugu text-[11px] font-semibold text-[#1F6E3C] leading-relaxed">
                 కొత్త రికార్డింగ్ డాన్స్ లొకేషన్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్ డిస్‌ప్లేలో YouTube
                 లాగా నోటిఫికేషన్ వస్తుంది!
               </p>
               <p className="text-[10px] text-slate-500">
-                Display alert only — no phone number or login needed.
+                Tap Allow to open mobile notification permission directly.
               </p>
             </div>
           </div>
@@ -64,7 +61,7 @@ export default function NotificationPromptBanner({ visible, onAccept, onDismiss 
 
           <button
             type="button"
-            onClick={handleAllow}
+            onClick={handleAllowClick}
             disabled={busy}
             className="btn-sankranti py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5"
           >

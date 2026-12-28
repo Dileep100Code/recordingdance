@@ -14,26 +14,42 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 export function getSavedNotificationChoice() {
-  return localStorage.getItem(CHOICE_KEY) || "";
+  try {
+    return localStorage.getItem(CHOICE_KEY) || "";
+  } catch {
+    return "";
+  }
 }
 
 export function setSavedNotificationChoice(choice) {
-  localStorage.setItem(CHOICE_KEY, choice);
+  try {
+    localStorage.setItem(CHOICE_KEY, choice);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function isNotificationSupported() {
   return typeof window !== "undefined" && "Notification" in window;
 }
 
+export function getNotificationPermissionState() {
+  if (!isNotificationSupported()) return "unsupported";
+  return window.Notification.permission; // "default" | "granted" | "denied"
+}
+
 export function isNotificationGranted() {
-  return isNotificationSupported() && window.Notification.permission === "granted";
+  return getNotificationPermissionState() === "granted";
 }
 
 export async function registerPushServiceWorker() {
-  if (!("serviceWorker" in navigator)) return null;
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   try {
+    const existing = await navigator.serviceWorker.getRegistration("/");
+    if (existing) {
+      return existing;
+    }
     const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-    await navigator.serviceWorker.ready;
     return reg;
   } catch {
     return null;
@@ -53,11 +69,17 @@ export async function showSystemDisplayNotification(title, body, tag = "sankrant
     data: { url: "/" },
   };
   try {
-    const reg = await navigator.serviceWorker?.getRegistration?.();
+    const reg =
+      (await navigator.serviceWorker?.getRegistration?.("/")) ||
+      (await navigator.serviceWorker?.ready);
     if (reg && typeof reg.showNotification === "function") {
       await reg.showNotification(title, options);
       return true;
     }
+  } catch {
+    // fall through to window.Notification on desktop browsers
+  }
+  try {
     new window.Notification(title, options);
     return true;
   } catch {
@@ -65,86 +87,20 @@ export async function showSystemDisplayNotification(title, body, tag = "sankrant
   }
 }
 
-/**
- * Requests browser/mobile display notification permission (no phone number needed),
- * registers the Service Worker, subscribes via Web Push VAPID, and saves to backend.
- */
-export async function enableMobileNotifications() {
-  if (!isNotificationSupported()) {
-    return {
-      ok: false,
-      reason:
-        "Mobile notifications require Chrome on Android, or on iPhone tap Share → Add to Home Screen first.",
-    };
-  }
-
-  let permission = window.Notification.permission;
-  if (permission !== "granted") {
-    permission = await window.Notification.requestPermission();
-  }
-
-  if (permission !== "granted") {
-    setSavedNotificationChoice("denied");
-    return {
-      ok: false,
-      reason:
-        "నోటిఫికేషన్ అనుమతి నిరాకరించబడింది. బ్రౌజర్ సెట్టింగ్స్‌లో Notifications Allow చేయండి.",
-    };
-  }
-
-  setSavedNotificationChoice("accepted");
-
-  const reg = await registerPushServiceWorker();
-  let pushSubscribed = false;
-
-  if (reg && "pushManager" in reg) {
-    try {
-      const vapid = await api.getVapidPublicKey();
-      if (vapid?.enabled && vapid.public_key) {
-        let sub = await reg.pushManager.getSubscription();
-        if (!sub) {
-          sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapid.public_key),
-          });
-        }
-        const subJson = sub.toJSON();
-        if (subJson?.endpoint && subJson?.keys?.p256dh && subJson?.keys?.auth) {
-          await api.subscribePush({
-            endpoint: subJson.endpoint,
-            keys: {
-              p256dh: subJson.keys.p256dh,
-              auth: subJson.keys.auth,
-            },
-          });
-          pushSubscribed = true;
-        }
-      }
-    } catch {
-      // Even if background pushManager fails in a restricted WebView, foreground display notifications still work
-    }
-  }
-
-  // Send immediate welcome display notification so user sees it working right on their phone
-  await showSystemDisplayNotification(
-    "🔔 Sankranti 2027 Notifications Active!",
-    "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్‌లో అలర్ట్ వస్తుంది!",
-    "sankranti-welcome"
-  );
-
-  return { ok: true, pushSubscribed };
-}
-
 export async function syncExistingPushSubscription() {
-  if (!isNotificationGranted()) return;
+  if (!isNotificationGranted()) return false;
   const reg = await registerPushServiceWorker();
-  if (!reg || !("pushManager" in reg)) return;
+  if (!reg) return false;
   try {
+    const readyReg = (await navigator.serviceWorker.ready) || reg;
+    if (!("pushManager" in readyReg)) return false;
+
     const vapid = await api.getVapidPublicKey();
-    if (!vapid?.enabled || !vapid.public_key) return;
-    let sub = await reg.pushManager.getSubscription();
+    if (!vapid?.enabled || !vapid.public_key) return false;
+
+    let sub = await readyReg.pushManager.getSubscription();
     if (!sub) {
-      sub = await reg.pushManager.subscribe({
+      sub = await readyReg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(vapid.public_key),
       });
@@ -155,8 +111,104 @@ export async function syncExistingPushSubscription() {
         endpoint: subJson.endpoint,
         keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
       });
+      return true;
     }
   } catch {
-    // non-fatal
+    return false;
   }
+  return false;
+}
+
+/**
+ * MUST be called directly inside a user click handler!
+ * Calls Notification.requestPermission() synchronously FIRST (before any await)
+ * so Android Chrome, installed Android PWAs, and installed iPhone PWAs
+ * immediately trigger the native mobile OS permission popup.
+ */
+export function requestMobileNotificationPermissionDirect() {
+  if (!isNotificationSupported()) {
+    return Promise.resolve({
+      ok: false,
+      state: "unsupported",
+      reason:
+        "On iPhone, tap Share → Add to Home Screen first, then open the installed app to allow notifications.",
+    });
+  }
+
+  const current = window.Notification.permission;
+
+  // If already granted by OS/browser, immediately sync push subscription & finish
+  if (current === "granted") {
+    setSavedNotificationChoice("accepted");
+    return syncExistingPushSubscription()
+      .then((pushSubscribed) =>
+        showSystemDisplayNotification(
+          "🔔 Sankranti 2027 Notifications Active!",
+          "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్‌లో అలర్ట్ వస్తుంది!",
+          "sankranti-welcome"
+        ).then(() => ({ ok: true, state: "granted", pushSubscribed }))
+      );
+  }
+
+  // If browser site setting is explicitly blocked, OS won't show dialog again — guide user clearly
+  if (current === "denied") {
+    setSavedNotificationChoice("denied");
+    return Promise.resolve({
+      ok: false,
+      state: "denied",
+      reason:
+        "Browser blocked notifications for this site. Tap the Lock/Tune icon in address bar (or Chrome Settings → Site Settings → Notifications) → Allow → Reload.",
+    });
+  }
+
+  // IMPORTANT: Invoke Notification.requestPermission() SYNCHRONOUSLY ONCE inside the tap gesture!
+  const permPromise = new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (!settled) {
+        settled = true;
+        resolve(val);
+      }
+    };
+    try {
+      const maybePromise = window.Notification.requestPermission(done);
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(done).catch(() => done(window.Notification.permission));
+      }
+    } catch {
+      done(window.Notification.permission);
+    }
+  });
+
+  return permPromise.then(async (result) => {
+    const finalState = result || window.Notification.permission;
+
+    if (finalState === "granted") {
+      setSavedNotificationChoice("accepted");
+      const pushSubscribed = await syncExistingPushSubscription();
+      await showSystemDisplayNotification(
+        "🔔 Sankranti 2027 Notifications Active!",
+        "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్‌లో అలర్ట్ వస్తుంది!",
+        "sankranti-welcome"
+      );
+      return { ok: true, state: "granted", pushSubscribed };
+    }
+
+    if (finalState === "denied") {
+      setSavedNotificationChoice("denied");
+      return {
+        ok: false,
+        state: "denied",
+        reason:
+          "Notifications are blocked in browser site settings. Tap Lock/Tune icon → Permissions → Notifications → Allow.",
+      };
+    }
+
+    return {
+      ok: false,
+      state: "default",
+      reason:
+        "Please tap 'Allow' on the mobile popup when prompted to turn on notifications.",
+    };
+  });
 }

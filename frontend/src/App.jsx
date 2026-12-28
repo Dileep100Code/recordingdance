@@ -5,9 +5,11 @@ import UploadView from "./components/UploadView";
 import NotificationPromptBanner from "./components/NotificationPromptBanner";
 import { api } from "./lib/api";
 import {
-  enableMobileNotifications,
+  getNotificationPermissionState,
   getSavedNotificationChoice,
   isNotificationGranted,
+  registerPushServiceWorker,
+  requestMobileNotificationPermissionDirect,
   setSavedNotificationChoice,
   showSystemDisplayNotification,
   syncExistingPushSubscription,
@@ -19,10 +21,12 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
 
-  const [notifEnabled, setNotifEnabled] = useState(() => isNotificationGranted());
+  const [permState, setPermState] = useState(() => getNotificationPermissionState());
   const [showNotifPrompt, setShowNotifPrompt] = useState(false);
   const seenUploadIdsRef = useRef(new Set());
   const initialLoadedRef = useRef(false);
+
+  const notifEnabled = permState === "granted";
 
   const notify = useCallback((message, type = "success") => {
     setToast({ message, type, id: Date.now() });
@@ -30,22 +34,57 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
+    const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Show cookie-style notification consent popup after 1s if not yet accepted/dismissed
+  // Pre-register Service Worker & continuously keep browser/OS notification state in sync
   useEffect(() => {
-    if (isNotificationGranted()) {
-      setNotifEnabled(true);
-      syncExistingPushSubscription();
-      return;
+    registerPushServiceWorker();
+
+    function syncPermissionState() {
+      const current = getNotificationPermissionState();
+      setPermState(current);
+      if (current === "granted") {
+        setShowNotifPrompt(false);
+        setSavedNotificationChoice("accepted");
+        syncExistingPushSubscription();
+      }
     }
-    const saved = getSavedNotificationChoice();
-    if (!saved) {
-      const timer = setTimeout(() => setShowNotifPrompt(true), 1000);
-      return () => clearTimeout(timer);
+
+    syncPermissionState();
+
+    // Listen for live permission changes (e.g., user enables Notifications in Android App Settings and returns!)
+    window.addEventListener("focus", syncPermissionState);
+    document.addEventListener("visibilitychange", syncPermissionState);
+
+    let permStatusObj = null;
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "notifications" })
+        .then((status) => {
+          permStatusObj = status;
+          status.onchange = syncPermissionState;
+        })
+        .catch(() => {});
     }
+
+    // Show cookie-style banner ONLY when permission is "default" (not yet allowed or blocked)
+    let bannerTimer = null;
+    if (getNotificationPermissionState() === "default" && !getSavedNotificationChoice()) {
+      bannerTimer = setTimeout(() => {
+        if (getNotificationPermissionState() === "default") {
+          setShowNotifPrompt(true);
+        }
+      }, 900);
+    }
+
+    return () => {
+      window.removeEventListener("focus", syncPermissionState);
+      document.removeEventListener("visibilitychange", syncPermissionState);
+      if (permStatusObj) permStatusObj.onchange = null;
+      if (bannerTimer) clearTimeout(bannerTimer);
+    };
   }, []);
 
   const loadSpots = useCallback(
@@ -55,7 +94,6 @@ export default function App() {
         const data = await api.getSpots();
         setSpots(data);
 
-        // Detect newly uploaded spots for active opted-in visitors (foreground fallback alongside Web Push)
         const currentUploads = data.filter((s) => s.source_type === "user_upload");
         if (!initialLoadedRef.current) {
           currentUploads.forEach((u) => seenUploadIdsRef.current.add(u.id));
@@ -87,7 +125,7 @@ export default function App() {
     loadSpots();
   }, [loadSpots]);
 
-  // Poll every 25s when opted-in so open browsers also trigger instant display alerts
+  // Poll every 25s when opted-in so open browsers/PWAs also trigger instant display alerts
   useEffect(() => {
     if (!notifEnabled) return;
     const interval = setInterval(() => {
@@ -96,19 +134,21 @@ export default function App() {
     return () => clearInterval(interval);
   }, [notifEnabled, loadSpots]);
 
-  async function handleAcceptNotifications() {
-    const res = await enableMobileNotifications();
-    if (res.ok) {
-      setNotifEnabled(true);
+  function handleAcceptNotifications() {
+    // Synchronous call preserves mobile user gesture so native OS dialog pops immediately!
+    return requestMobileNotificationPermissionDirect().then((res) => {
+      setPermState(getNotificationPermissionState());
       setShowNotifPrompt(false);
-      notify(
-        "నోటిఫికేషన్స్ ఆన్ అయ్యాయి! కొత్త అప్‌లోడ్ రాగానే మీ మొబైల్‌లో అలర్ట్ వస్తుంది.",
-        "success"
-      );
-    } else {
-      setShowNotifPrompt(false);
-      notify(res.reason || "Could not enable notifications.", "error");
-    }
+
+      if (res.ok) {
+        notify(
+          "నోటిఫికేషన్స్ ఆన్ అయ్యాయి! కొత్త అప్‌లోడ్ రాగానే మీ మొబైల్‌లో అలర్ట్ వస్తుంది.",
+          "success"
+        );
+      } else {
+        notify(res.reason || "Could not enable notifications.", "error");
+      }
+    });
   }
 
   function handleDismissPrompt() {
@@ -116,17 +156,23 @@ export default function App() {
     setShowNotifPrompt(false);
   }
 
-  async function handleBellClick() {
-    if (notifEnabled) {
-      await showSystemDisplayNotification(
+  function handleBellClick() {
+    const current = getNotificationPermissionState();
+    setPermState(current);
+
+    if (current === "granted") {
+      syncExistingPushSubscription();
+      showSystemDisplayNotification(
         "🔔 Sankranti 2027 Notifications ON",
         "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీకు నోటిఫికేషన్ వస్తుంది!",
         "sankranti-test"
       );
-      notify("Notifications are active! New uploads will alert your phone.", "success");
-    } else {
-      setShowNotifPrompt(true);
+      notify("Notifications are ON! You will get alerts on new uploads.", "success");
+      return;
     }
+
+    // Trigger native mobile notification permission DIRECTLY when tapping Bell!
+    handleAcceptNotifications();
   }
 
   async function handleUploadSuccess(createdSpot) {
@@ -186,7 +232,7 @@ export default function App() {
                     : "bg-white/15 border-amber-300/60 text-amber-200"
                 }`}
                 aria-label="Mobile notifications"
-                title={notifEnabled ? "Notifications ON" : "Enable Notifications"}
+                title={notifEnabled ? "Notifications ON" : "Tap to Allow Notifications"}
               >
                 {notifEnabled ? (
                   <BellRing className="w-4 h-4" />
@@ -223,9 +269,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Cookie-Style Mobile Notification Consent Banner */}
+      {/* Cookie-Style Mobile Notification Consent Banner (hidden once granted or dismissed) */}
       <NotificationPromptBanner
-        visible={showNotifPrompt}
+        visible={showNotifPrompt && permState === "default"}
         onAccept={handleAcceptNotifications}
         onDismiss={handleDismissPrompt}
       />
