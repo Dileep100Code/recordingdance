@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Clock,
   Crosshair,
+  Flashlight,
+  FlashlightOff,
   Loader2,
   Lock,
   MapPin,
@@ -17,22 +19,67 @@ import {
   Timer,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { formatBilingualVillage } from "../lib/telugu";
 
+const MAX_UPLOAD_EDGE = 2048;
+
+/**
+ * Render an ImageBitmap or HTMLVideoElement onto a crisp high-res JPEG DataURL,
+ * applying optional digital zoom crop (when hardware zoom is unavailable)
+ * and capping max dimension at 2048px so images stay razor-sharp AND safely under Vercel's 4.5MB limit.
+ */
+function encodeSharpJpeg(source, srcW, srcH, digitalZoom = 1) {
+  const z = Math.max(1, digitalZoom);
+  const cropW = Math.round(srcW / z);
+  const cropH = Math.round(srcH / z);
+  const sx = Math.round((srcW - cropW) / 2);
+  const sy = Math.round((srcH - cropH) / 2);
+
+  let outW = cropW;
+  let outH = cropH;
+  if (Math.max(outW, outH) > MAX_UPLOAD_EDGE) {
+    const scale = MAX_UPLOAD_EDGE / Math.max(outW, outH);
+    outW = Math.round(outW * scale);
+    outH = Math.round(outH * scale);
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
+
+  // Use high JPEG quality (0.92); step down slightly only if payload is unusually large (> 2.8MB base64)
+  let dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  if (dataUrl.length > 3_400_000) {
+    dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+  }
+  return { dataUrl, width: outW, height: outH };
+}
+
 /**
  * Mobile-Only Camera Upload View (No Login Required):
  * 1. Village Name (auto-formats English into "తెలుగు (English)" with live preview)
- * 2. Start Time (automatically removes after 3 hours — no duration picker needed)
- * 3. Full-Screen Live Camera ONLY (never opens gallery; after snap shows Wrong X / Right Check icons)
+ * 2. Start Time (automatically removes after 3 hours)
+ * 3. Full-Screen High-Clarity Camera ONLY:
+ *    - Requests max sensor resolution (up to 4K) + continuous autofocus
+ *    - Uses ImageCapture.takePhoto() hardware still-photo pipeline when supported for native sharpness
+ *    - Real Hardware Zoom In / Zoom Out + Pinch-to-Zoom + 1x / 2x / 3x presets + Tap-to-Focus + Flash
+ *    - After capture shows Wrong (✕) / Right (✓) confirmation icons
  * 4. Exact Current Location (high-accuracy static GPS snapshot — NOT live tracking)
  * 5. Genuine Info Pledge
  */
 export default function UploadView({ onUploadSuccess, onBack }) {
   const videoRef = useRef(null);
-  const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const pinchStartDistRef = useRef(null);
+  const pinchStartZoomRef = useRef(1);
 
   const [villageName, setVillageName] = useState("");
   const [startTime, setStartTime] = useState("20:00");
@@ -41,12 +88,27 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   // Full-screen camera modal state
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [cameraLoading, setCameraLoading] = useState(false);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [facingMode, setFacingMode] = useState("environment");
+
+  // Zoom, Focus & Flash capabilities
+  const [zoom, setZoom] = useState(1);
+  const [zoomRange, setZoomRange] = useState({
+    min: 1,
+    max: 4,
+    step: 0.1,
+    hardware: false,
+  });
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [focusRing, setFocusRing] = useState(null); // { x, y }
+  const [resolutionLabel, setResolutionLabel] = useState("");
 
   // Pending preview inside full-screen camera (before Right ✓ / Wrong ✕ confirmation)
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState(null);
   const [pendingCaptureTime, setPendingCaptureTime] = useState(null);
+  const [pendingResInfo, setPendingResInfo] = useState("");
 
   // Confirmed full-size photo attached to the form
   const [confirmedPhotoUrl, setConfirmedPhotoUrl] = useState(null);
@@ -70,16 +132,96 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    setTorchOn(false);
   }
 
   useEffect(() => {
     return () => stopCameraStream();
   }, []);
 
+  async function applyZoomLevel(nextZoom) {
+    const clamped = Number(
+      Math.min(zoomRange.max, Math.max(zoomRange.min, nextZoom)).toFixed(2)
+    );
+    setZoom(clamped);
+
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (track && zoomRange.hardware) {
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: clamped }] });
+      } catch {
+        // Fallback smoothly if device rejects intermediate step
+      }
+    }
+  }
+
+  async function toggleTorch() {
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (!track || !torchSupported) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      setTorchOn(next);
+    } catch {
+      setTorchOn(false);
+    }
+  }
+
+  async function handleTapToFocus(e) {
+    if (pendingPreviewUrl) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setFocusRing({ x, y, id: Date.now() });
+    setTimeout(() => setFocusRing(null), 900);
+
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (!track || typeof track.getCapabilities !== "function") return;
+    try {
+      const caps = track.getCapabilities();
+      if (caps.focusMode && caps.focusMode.includes("single-shot")) {
+        await track.applyConstraints({ advanced: [{ focusMode: "single-shot" }] });
+        if (caps.focusMode.includes("continuous")) {
+          setTimeout(() => {
+            track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+          }, 500);
+        }
+      } else if (caps.focusMode && caps.focusMode.includes("continuous")) {
+        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+      }
+    } catch {
+      // Some browsers ignore manual focus triggers safely
+    }
+  }
+
+  function handleTouchStart(e) {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDistRef.current = Math.hypot(dx, dy);
+      pinchStartZoomRef.current = zoom;
+    }
+  }
+
+  function handleTouchMove(e) {
+    if (e.touches.length === 2 && pinchStartDistRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / pinchStartDistRef.current;
+      applyZoomLevel(pinchStartZoomRef.current * ratio);
+    }
+  }
+
+  function handleTouchEnd() {
+    pinchStartDistRef.current = null;
+  }
+
   async function openFullScreenCamera(requestedFacing = facingMode) {
     setCameraError("");
     setPendingPreviewUrl(null);
     setPendingCaptureTime(null);
+    setPendingResInfo("");
     setCameraLoading(true);
     stopCameraStream();
 
@@ -92,21 +234,74 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     }
 
     try {
+      // Request highest crystal-clear camera resolution (4K -> 1080p -> default)
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: requestedFacing },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 3840 },
+            height: { ideal: 2160 },
+            frameRate: { ideal: 30 },
           },
           audio: false,
         });
       } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: requestedFacing },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
       }
 
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+
+      // Enable continuous autofocus, auto-exposure, auto-white-balance & inspect zoom/torch capabilities
+      if (track && typeof track.getCapabilities === "function") {
+        const caps = track.getCapabilities();
+        const adv = {};
+        if (caps.focusMode?.includes("continuous")) adv.focusMode = "continuous";
+        if (caps.exposureMode?.includes("continuous")) adv.exposureMode = "continuous";
+        if (caps.whiteBalanceMode?.includes("continuous")) adv.whiteBalanceMode = "continuous";
+        if (Object.keys(adv).length > 0) {
+          track.applyConstraints({ advanced: [adv] }).catch(() => {});
+        }
+
+        if (caps.zoom && typeof caps.zoom.min === "number" && typeof caps.zoom.max === "number" && caps.zoom.max > caps.zoom.min) {
+          const minZ = Number(caps.zoom.min);
+          const maxZ = Math.min(8, Number(caps.zoom.max));
+          const stepZ = Number(caps.zoom.step) || 0.1;
+          setZoomRange({ min: minZ, max: maxZ, step: stepZ, hardware: true });
+          const startZ = minZ <= 1 && maxZ >= 1 ? 1 : minZ;
+          setZoom(startZ);
+        } else {
+          // Graceful high-res sensor crop zoom fallback (e.g., iOS Safari)
+          setZoomRange({ min: 1, max: 4, step: 0.1, hardware: false });
+          setZoom(1);
+        }
+
+        setTorchSupported(Boolean(caps.torch));
+      } else {
+        setZoomRange({ min: 1, max: 4, step: 0.1, hardware: false });
+        setZoom(1);
+        setTorchSupported(false);
+      }
+
+      const settings = track?.getSettings?.() || {};
+      if (settings.width && settings.height) {
+        setResolutionLabel(`${settings.width}×${settings.height}`);
+      } else {
+        setResolutionLabel("HD Live");
+      }
+
       setCameraModalOpen(true);
 
       requestAnimationFrame(() => {
@@ -140,34 +335,64 @@ export default function UploadView({ onUploadSuccess, onBack }) {
     openFullScreenCamera(next);
   }
 
-  function snapFullSizePhoto() {
+  async function snapFullClarityPhoto() {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || video.videoWidth === 0) {
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (!video || !track || video.videoWidth === 0) {
       setCameraError("Camera is focusing — wait 1 second and tap shutter again.");
       return;
     }
-    // Capture full native camera resolution
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
-    setPendingPreviewUrl(dataUrl);
-    setPendingCaptureTime(new Date().toISOString());
-    stopCameraStream();
+    setCapturingPhoto(true);
+    try {
+      let result = null;
+      const softwareZoom = zoomRange.hardware ? 1 : zoom;
+
+      // 1. Prefer native hardware still-photo pipeline (ImageCapture.takePhoto) for full sensor sharpness & HDR!
+      if (typeof window.ImageCapture === "function") {
+        try {
+          const imageCapture = new window.ImageCapture(track);
+          let photoSettings = {};
+          if (typeof imageCapture.getPhotoCapabilities === "function") {
+            const pCaps = await imageCapture.getPhotoCapabilities().catch(() => null);
+            if (pCaps?.imageWidth?.max && pCaps?.imageHeight?.max) {
+              photoSettings = {
+                imageWidth: pCaps.imageWidth.max,
+                imageHeight: pCaps.imageHeight.max,
+              };
+            }
+          }
+          const blob = await imageCapture.takePhoto(photoSettings);
+          const bitmap = await createImageBitmap(blob);
+          result = encodeSharpJpeg(bitmap, bitmap.width, bitmap.height, softwareZoom);
+          bitmap.close?.();
+        } catch {
+          // Fall back smoothly to full-resolution video frame capture
+          result = null;
+        }
+      }
+
+      // 2. Fallback: high-resolution native video frame capture
+      if (!result) {
+        result = encodeSharpJpeg(video, video.videoWidth, video.videoHeight, softwareZoom);
+      }
+
+      setPendingPreviewUrl(result.dataUrl);
+      setPendingCaptureTime(new Date().toISOString());
+      setPendingResInfo(`${result.width}×${result.height}`);
+      stopCameraStream();
+    } finally {
+      setCapturingPhoto(false);
+    }
   }
 
   function handleRejectPhotoRetake() {
-    // Wrong (X) icon clicked -> discard and return directly to live full-screen camera
     setPendingPreviewUrl(null);
     setPendingCaptureTime(null);
     openFullScreenCamera(facingMode);
   }
 
   function handleConfirmPhoto() {
-    // Right (Check) icon clicked -> accept full-size image for upload
     setConfirmedPhotoUrl(pendingPreviewUrl);
     setConfirmedCaptureTime(pendingCaptureTime);
     setPendingPreviewUrl(null);
@@ -277,6 +502,11 @@ export default function UploadView({ onUploadSuccess, onBack }) {
           ? "ok"
           : "weak";
 
+  const zoomPresets = [1, 2, 3].filter((z) => z >= zoomRange.min && z <= zoomRange.max);
+  if (zoomRange.min < 0.9 && !zoomPresets.includes(zoomRange.min)) {
+    zoomPresets.unshift(Number(zoomRange.min.toFixed(1)));
+  }
+
   return (
     <>
       <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -340,7 +570,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
           )}
         </div>
 
-        {/* 2. START TIME ONLY (FIXED 3-HOUR AUTO-REMOVE — NO PICKER ASKED) */}
+        {/* 2. START TIME ONLY (FIXED 3-HOUR AUTO-REMOVE) */}
         <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-2.5 shadow-sm">
           <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-orange-500" />
@@ -359,12 +589,12 @@ export default function UploadView({ onUploadSuccess, onBack }) {
           </p>
         </div>
 
-        {/* 3. FULL-SCREEN CAMERA-ONLY PHOTO (NO GALLERY) */}
+        {/* 3. FULL-SCREEN HIGH-CLARITY CAMERA ONLY (WITH ZOOM IN / ZOOM OUT) */}
         <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
               <Camera className="w-4 h-4 text-orange-500" />
-              <span>3. కెమెరా ఫోటో (Full-Screen Camera Only) *</span>
+              <span>3. కెమెరా ఫోటో (Full HD Camera + Zoom) *</span>
             </label>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200">
               No Gallery
@@ -375,12 +605,12 @@ export default function UploadView({ onUploadSuccess, onBack }) {
             <div className="relative rounded-xl overflow-hidden border border-[#C6E3C3] bg-black">
               <img
                 src={confirmedPhotoUrl}
-                alt="Confirmed full-size camera photo"
+                alt="Confirmed full-clarity camera photo"
                 className="w-full max-h-[260px] object-contain"
               />
               <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#1F6E3C] text-white text-[10px] font-bold flex items-center gap-1 shadow">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Full-Size Photo Confirmed
+                Full Clarity {pendingResInfo ? `(${pendingResInfo})` : "Confirmed"}
               </span>
               <button
                 type="button"
@@ -397,7 +627,7 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                 <Camera className="w-6 h-6 text-orange-500" />
               </div>
               <p className="text-xs text-slate-600 font-telugu">
-                ఫుల్ స్క్రీన్ కెమెరా ఓపెన్ చేసి పూర్తి ఫోటో తీయండి (గ్యాలరీ అనుమతి లేదు)
+                ఫుల్ క్లారిటీ కెమెరా &amp; జూమ్‌తో డైరెక్ట్ ఫోటో తీయండి (గ్యాలరీ అనుమతి లేదు)
               </p>
               <button
                 type="button"
@@ -421,8 +651,6 @@ export default function UploadView({ onUploadSuccess, onBack }) {
               <span>{cameraError}</span>
             </p>
           )}
-
-          <canvas ref={canvasRef} className="hidden" />
         </div>
 
         {/* 4. EXACT CURRENT LOCATION */}
@@ -538,9 +766,9 @@ export default function UploadView({ onUploadSuccess, onBack }) {
         </button>
       </form>
 
-      {/* TRUE FULL-SCREEN CAMERA OVERLAY (NO GALLERY — WITH WRONG X & RIGHT CHECK ICONS) */}
+      {/* TRUE FULL-SCREEN HIGH-CLARITY CAMERA WITH ZOOM IN / ZOOM OUT, TAP-TO-FOCUS, TORCH & WRONG/RIGHT ICONS */}
       {cameraModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between h-[100dvh] w-screen">
+        <div className="fixed inset-0 z-50 bg-black flex flex-col justify-between h-[100dvh] w-screen select-none">
           {/* Top Camera Bar */}
           <div className="relative z-20 flex items-center justify-between px-4 pt-4 pb-3 bg-gradient-to-b from-black/80 to-transparent">
             <button
@@ -552,30 +780,64 @@ export default function UploadView({ onUploadSuccess, onBack }) {
               <X className="w-5 h-5" />
             </button>
 
-            <span className="px-3 py-1 rounded-full bg-orange-500/90 text-white text-xs font-bold">
-              {pendingPreviewUrl ? "Confirm Photo" : "Live Camera Only"}
-            </span>
+            <div className="flex flex-col items-center">
+              <span className="px-3 py-1 rounded-full bg-orange-500/90 text-white text-[11px] font-bold">
+                {pendingPreviewUrl
+                  ? `Confirm Photo ${pendingResInfo ? `• ${pendingResInfo}` : ""}`
+                  : `Full Clarity Camera • ${resolutionLabel || "HD"}`}
+              </span>
+              {!pendingPreviewUrl && (
+                <span className="text-[10px] text-white/75 mt-1">
+                  Tap screen to focus • Pinch or use zoom
+                </span>
+              )}
+            </div>
 
-            {!pendingPreviewUrl ? (
-              <button
-                type="button"
-                onClick={flipCamera}
-                className="w-10 h-10 rounded-full bg-white/15 backdrop-blur-md text-white flex items-center justify-center"
-                aria-label="Switch front or back camera"
-              >
-                <SwitchCamera className="w-5 h-5" />
-              </button>
-            ) : (
-              <div className="w-10 h-10" />
-            )}
+            <div className="flex items-center gap-2">
+              {!pendingPreviewUrl && torchSupported && (
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center ${
+                    torchOn ? "bg-amber-400 text-black" : "bg-white/15 text-white"
+                  }`}
+                  aria-label="Toggle flash light"
+                >
+                  {torchOn ? (
+                    <Flashlight className="w-5 h-5" />
+                  ) : (
+                    <FlashlightOff className="w-5 h-5" />
+                  )}
+                </button>
+              )}
+
+              {!pendingPreviewUrl ? (
+                <button
+                  type="button"
+                  onClick={flipCamera}
+                  className="w-10 h-10 rounded-full bg-white/15 backdrop-blur-md text-white flex items-center justify-center"
+                  aria-label="Switch front or back camera"
+                >
+                  <SwitchCamera className="w-5 h-5" />
+                </button>
+              ) : (
+                <div className="w-10 h-10" />
+              )}
+            </div>
           </div>
 
-          {/* Center Full-Size Viewfinder or Captured Photo */}
-          <div className="absolute inset-0 flex items-center justify-center bg-black">
+          {/* Center Full-Size Viewfinder (with Tap-to-Focus & Pinch-to-Zoom) or Captured Full Photo */}
+          <div
+            onClick={handleTapToFocus}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className="absolute inset-0 flex items-center justify-center bg-black overflow-hidden touch-none"
+          >
             {pendingPreviewUrl ? (
               <img
                 src={pendingPreviewUrl}
-                alt="Captured full-size review"
+                alt="Captured full-clarity review"
                 className="w-full h-full object-contain"
               />
             ) : (
@@ -584,13 +846,26 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                 autoPlay
                 playsInline
                 muted
-                className="w-full h-full object-cover"
+                style={
+                  !zoomRange.hardware && zoom > 1
+                    ? { transform: `scale(${zoom})`, transformOrigin: "center center" }
+                    : undefined
+                }
+                className="w-full h-full object-cover transition-transform duration-75"
+              />
+            )}
+
+            {/* Animated Focus Reticle on Tap */}
+            {focusRing && !pendingPreviewUrl && (
+              <div
+                style={{ left: focusRing.x - 32, top: focusRing.y - 32 }}
+                className="absolute w-16 h-16 rounded-xl border-2 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.75)] pointer-events-none animate-pulse"
               />
             )}
           </div>
 
-          {/* Bottom Controls: Shutter OR Wrong (X) / Right (Check) Icons */}
-          <div className="relative z-20 px-6 pb-8 pt-6 bg-gradient-to-t from-black/85 via-black/50 to-transparent">
+          {/* Bottom Controls: Zoom Bar + Shutter OR Wrong (✕) / Right (✓) Icons */}
+          <div className="relative z-20 px-5 pb-7 pt-4 bg-gradient-to-t from-black/90 via-black/60 to-transparent space-y-4">
             {pendingPreviewUrl ? (
               <div className="flex items-center justify-around max-w-xs mx-auto">
                 {/* Wrong Icon (Retake) */}
@@ -624,19 +899,88 @@ export default function UploadView({ onUploadSuccess, onBack }) {
                 </button>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-2">
-                <button
-                  type="button"
-                  onClick={snapFullSizePhoto}
-                  className="w-20 h-20 rounded-full border-4 border-white p-1.5 flex items-center justify-center active:scale-95 transition"
-                  aria-label="Take photo"
-                >
-                  <div className="w-full h-full rounded-full bg-white" />
-                </button>
-                <span className="text-xs font-semibold text-white/90 font-telugu">
-                  ఫోటో తీయడానికి నొక్కండి (Tap to Capture)
-                </span>
-              </div>
+              <>
+                {/* Zoom Controls: Presets + Zoom Out (−) / Slider / Zoom In (+) */}
+                <div className="max-w-sm mx-auto space-y-2.5">
+                  <div className="flex items-center justify-center gap-2">
+                    {zoomPresets.map((preset) => {
+                      const active = Math.abs(zoom - preset) < 0.15;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => applyZoomLevel(preset)}
+                          className={`px-3 py-1 rounded-full text-xs font-extrabold transition ${
+                            active
+                              ? "bg-amber-400 text-black shadow"
+                              : "bg-black/55 text-white border border-white/25"
+                          }`}
+                        >
+                          {preset}x
+                        </button>
+                      );
+                    })}
+                    <span className="px-2.5 py-1 rounded-full bg-white/15 text-amber-200 text-[11px] font-mono font-bold">
+                      {zoom.toFixed(1)}x
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 bg-black/50 backdrop-blur-md rounded-2xl px-3 py-2 border border-white/15">
+                    <button
+                      type="button"
+                      onClick={() => applyZoomLevel(zoom - 0.5)}
+                      disabled={zoom <= zoomRange.min}
+                      className="w-8 h-8 rounded-full bg-white/15 text-white flex items-center justify-center disabled:opacity-40 active:scale-95"
+                      aria-label="Zoom out"
+                    >
+                      <ZoomOut className="w-4 h-4" />
+                    </button>
+
+                    <input
+                      type="range"
+                      min={zoomRange.min}
+                      max={zoomRange.max}
+                      step={zoomRange.step}
+                      value={zoom}
+                      onChange={(e) => applyZoomLevel(parseFloat(e.target.value))}
+                      aria-label="Camera zoom level"
+                      className="flex-1 accent-amber-400 h-1.5 cursor-pointer"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => applyZoomLevel(zoom + 0.5)}
+                      disabled={zoom >= zoomRange.max}
+                      className="w-8 h-8 rounded-full bg-white/15 text-white flex items-center justify-center disabled:opacity-40 active:scale-95"
+                      aria-label="Zoom in"
+                    >
+                      <ZoomIn className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Shutter Button */}
+                <div className="flex flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={capturingPhoto}
+                    onClick={snapFullClarityPhoto}
+                    className="w-20 h-20 rounded-full border-4 border-white p-1.5 flex items-center justify-center active:scale-95 transition disabled:opacity-70"
+                    aria-label="Take full clarity photo"
+                  >
+                    <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
+                      {capturingPhoto && (
+                        <Loader2 className="w-6 h-6 text-slate-900 animate-spin" />
+                      )}
+                    </div>
+                  </button>
+                  <span className="text-xs font-semibold text-white/90 font-telugu">
+                    {capturingPhoto
+                      ? "ఫోటో సేవ్ అవుతోంది..."
+                      : "ఫోటో తీయడానికి నొక్కండి (Tap to Capture)"}
+                  </span>
+                </div>
+              </>
             )}
           </div>
         </div>

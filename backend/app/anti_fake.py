@@ -6,7 +6,7 @@ import math
 from PIL import Image, ImageOps
 
 
-MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 8 MB
+MAX_IMAGE_BYTES = 12 * 1024 * 1024  # 12 MB
 MIN_IMAGE_WIDTH = 300
 MIN_IMAGE_HEIGHT = 200
 DUPLICATE_DHASH_THRESHOLD = 6
@@ -55,7 +55,11 @@ class VerifiedImageBundle:
 
 
 def decode_and_validate_camera_image(photo_base64: str) -> VerifiedImageBundle:
-    """Decode base64 camera capture, validate image structure, strip EXIF, and re-encode JPEG."""
+    """
+    Decode live camera capture, auto-fix EXIF portrait orientation,
+    preserve full crisp clarity (up to 2048px, quality=92, 4:4:4 subsampling),
+    and compute SHA-256 + perceptual dHash for duplicate detection.
+    """
     raw_b64 = photo_base64.strip()
     if "," in raw_b64 and raw_b64.startswith("data:image/"):
         raw_b64 = raw_b64.split(",", 1)[1]
@@ -66,12 +70,13 @@ def decode_and_validate_camera_image(photo_base64: str) -> VerifiedImageBundle:
         raise ValueError("Invalid captured camera image encoding.")
 
     if len(raw_bytes) > MAX_IMAGE_BYTES:
-        raise ValueError("Captured image exceeds maximum 8 MB limit.")
+        raise ValueError("Captured image exceeds maximum 12 MB limit.")
     if len(raw_bytes) < 2000:
         raise ValueError("Captured image is too small or corrupted.")
 
     try:
         img = Image.open(io.BytesIO(raw_bytes))
+        img = ImageOps.exif_transpose(img)
         img.load()
     except Exception:
         raise ValueError("Captured payload is not a valid image.")
@@ -83,12 +88,12 @@ def decode_and_validate_camera_image(photo_base64: str) -> VerifiedImageBundle:
         )
 
     rgb = img.convert("RGB")
-    rgb.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+    rgb.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
 
     dhash = compute_dhash(rgb)
 
     out_buf = io.BytesIO()
-    rgb.save(out_buf, format="JPEG", quality=86, optimize=True)
+    rgb.save(out_buf, format="JPEG", quality=92, subsampling=0, optimize=True)
     clean_jpeg = out_buf.getvalue()
     sha256 = hashlib.sha256(clean_jpeg).hexdigest()
 
