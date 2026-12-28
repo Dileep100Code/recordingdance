@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sankranti_live_2027_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sankranti
+      POSTGRES_PASSWORD: sankranti2027password
+      POSTGRES_DB: sankranti_live_2027
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  backend:
+    build: ./backend
+    container_name: sankranti_live_2027_api
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      APP_ENV: production
+      FESTIVAL_YEAR: 2027
+      DATABASE_URL: postgresql+psycopg://sankranti:sankranti2027password@postgres:5432/sankranti_live_2027
+      JWT_SECRET_KEY: change-this-in-production-sankranti-2027
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/uploads:/app/uploads
+
+volumes:
+  pgdata:

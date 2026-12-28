@@ -1,0 +1,33 @@
+from datetime import datetime, timezone
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class RecordingSpot(Base):
+    __tablename__ = "recording_spots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    village_name = Column(String(160), nullable=False, index=True)
+    district = Column(String(120), nullable=True, index=True)
+    year = Column(Integer, nullable=False, default=2027, index=True)
+
+    # Static current GPS coordinates captured at upload time (not continuous live tracking)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    gps_accuracy_meters = Column(Float, nullable=True)
+
+    # Camera photo URL or inline data URI on serverless
+    photo_url = Column(Text, nullable=True)
+    image_sha256 = Column(String(64), nullable=True, index=True)
+    image_dhash = Column(String(32), nullable=True, index=True)
+
+    # "user_upload" | "hub_2027"
+    source_type = Column(String(32), nullable=False, default="user_upload", index=True)
+    source_note = Column(String(255), nullable=True)
+
+    captured_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

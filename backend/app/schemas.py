@@ -1,0 +1,38 @@
+from datetime import datetime
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class SpotUploadCreate(BaseModel):
+    village_name: str = Field(..., min_length=2, max_length=160)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    gps_accuracy_meters: Optional[float] = Field(default=None, ge=0.0, le=50000.0)
+    photo_base64: str = Field(..., min_length=100)
+    captured_at: datetime
+    capture_source: Literal["live_camera_stream"] = "live_camera_stream"
+
+
+class SpotOut(BaseModel):
+    id: int
+    village_name: str
+    district: Optional[str] = None
+    year: int
+    latitude: float
+    longitude: float
+    gps_accuracy_meters: Optional[float] = None
+    photo_url: Optional[str] = None
+    source_type: str
+    source_note: Optional[str] = None
+    distance_km: Optional[float] = None
+    captured_at: datetime
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class VillageSearchResponse(BaseModel):
+    query: str
+    anchor_village: Optional[str] = None
+    matched: list[SpotOut]
+    nearby: list[SpotOut]

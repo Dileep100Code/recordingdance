@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/.venv/
+__pycache__/
+*.py[cod]
+
+# Local DB & Uploads
+backend/*.db
+backend/uploads/events/*.jpg
+backend/uploads/events/*.png
+*.sqlite3
+
+# Environment & Editor
+.env
+backend/.env
+frontend/.env
+.vercel
+.DS_Store
+Thumbs.db

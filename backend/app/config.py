@@ -1,0 +1,52 @@
+import os
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+IS_VERCEL = os.environ.get("VERCEL") == "1"
+BASE_DIR = Path(__file__).resolve().parent.parent
+UPLOAD_DIR = Path("/tmp/uploads") if IS_VERCEL else (BASE_DIR / "uploads")
+EVENT_UPLOAD_DIR = UPLOAD_DIR / "events"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_ENV: str = "production" if IS_VERCEL else "development"
+    FESTIVAL_YEAR: int = 2027
+    DATABASE_URL: str = ""
+
+    CLOUDINARY_CLOUD_NAME: str = ""
+    CLOUDINARY_API_KEY: str = ""
+    CLOUDINARY_API_SECRET: str = ""
+
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def effective_database_url(self) -> str:
+        if self.DATABASE_URL and self.DATABASE_URL.strip():
+            return self.DATABASE_URL.strip()
+        if IS_VERCEL:
+            return "sqlite:////tmp/sankranti_2027.db"
+        sqlite_path = BASE_DIR / "sankranti_2027.db"
+        return f"sqlite:///{sqlite_path.as_posix()}"
+
+    @property
+    def cloudinary_enabled(self) -> bool:
+        return bool(
+            self.CLOUDINARY_CLOUD_NAME
+            and self.CLOUDINARY_API_KEY
+            and self.CLOUDINARY_API_SECRET
+        )
+
+
+settings = Settings()
+EVENT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

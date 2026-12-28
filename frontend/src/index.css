@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: "Plus Jakarta Sans", "Noto Sans Telugu", system-ui, sans-serif;
+    background-color: #eaf2e9;
+    color: #102418;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Mobile-Only App Container */
+.mobile-shell {
+  width: 100%;
+  max-width: 430px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background-color: #f6faf5;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 500px) {
+  .mobile-shell {
+    min-height: calc(100dvh - 32px);
+    margin-top: 16px;
+    margin-bottom: 16px;
+    border-radius: 32px;
+    border: 1px solid #d5e4d3;
+    box-shadow: 0 24px 60px -16px rgba(20, 62, 34, 0.18);
+    overflow: hidden;
+  }
+}
+
+.btn-sankranti {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 55%, #d97706 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px -6px rgba(234, 88, 12, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-sankranti:active {
+  transform: scale(0.98);
+}
+
+.btn-green {
+  background: linear-gradient(135deg, #1f6e3c 0%, #2b8a4e 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -4px rgba(31, 110, 60, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.btn-green:active {
+  transform: scale(0.98);
+}
+
+.pb-safe {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
