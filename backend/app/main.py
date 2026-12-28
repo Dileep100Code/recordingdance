@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+import hashlib
 from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -329,5 +330,15 @@ if (_STATIC_ROOT / "images").exists():
 def serve_spa_root():
     index_file = _STATIC_ROOT / "index.html"
     if index_file.exists():
-        return FileResponse(str(index_file))
+        html_bytes = index_file.read_bytes()
+        content_etag = hashlib.md5(html_bytes).hexdigest()
+        return HTMLResponse(
+            content=html_bytes.decode("utf-8"),
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "ETag": f'"{content_etag}"',
+            },
+        )
     return {"status": "ok", "message": "Sankranti 2027 Recording Dance API"}
