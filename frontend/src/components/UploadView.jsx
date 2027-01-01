@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { formatBilingualVillage } from "../lib/telugu";
+import UploadCountdownCard from "./UploadCountdownCard";
 
 const MAX_UPLOAD_EDGE = 2048;
 
@@ -57,7 +58,14 @@ function encodeSharpJpeg(source, srcW, srcH, digitalZoom = 1) {
   return { dataUrl, width: outW, height: outH };
 }
 
-export default function UploadView({ onUploadSuccess, onBack }) {
+export default function UploadView({
+  uploadOpen,
+  remainingSeconds,
+  notifEnabled,
+  onEnableNotifications,
+  onUploadSuccess,
+  onBack,
+}) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const pinchStartDistRef = useRef(null);
@@ -511,6 +519,17 @@ export default function UploadView({ onUploadSuccess, onBack }) {
   const zoomPresets = [1, 2, 3].filter((z) => z >= zoomRange.min && z <= zoomRange.max);
   if (zoomRange.min < 0.9 && !zoomPresets.includes(zoomRange.min)) {
     zoomPresets.unshift(Number(zoomRange.min.toFixed(1)));
+  }
+
+  // Before Jan 14, 2027 11:00 AM IST: show live countdown timer (automatically unlocks at 00:00:00!)
+  if (!uploadOpen) {
+    return (
+      <UploadCountdownCard
+        remainingSeconds={remainingSeconds}
+        notifEnabled={notifEnabled}
+        onEnableNotifications={onEnableNotifications}
+      />
+    );
   }
 
   return (

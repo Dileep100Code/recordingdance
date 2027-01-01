@@ -29,13 +29,17 @@ from app.schemas import (
     VillageSearchResponse,
 )
 from app.security import get_client_ip, rate_limiter
-from app.seed import seed_real_2027_spots
+from app.seed import remove_non_user_seeded_spots
 from app.storage import store_event_photo
 from app.telugu import format_bilingual_village_name
 
 
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 AUTO_REMOVE_HOURS = 3
+
+# Exact automatic release time: January 14, 2027 at 11:00:00 AM IST
+UPLOAD_UNLOCK_IST = datetime(2027, 1, 14, 11, 0, 0, tzinfo=IST_TZ)
+
 _initialized = False
 
 
@@ -46,16 +50,30 @@ def ensure_db_initialized() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_real_2027_spots(db)
+        remove_non_user_seeded_spots(db)
     finally:
         db.close()
     _initialized = True
 
 
+def get_upload_window_status() -> dict:
+    now_ist = datetime.now(IST_TZ)
+    remaining = int((UPLOAD_UNLOCK_IST - now_ist).total_seconds())
+    is_open = remaining <= 0
+    return {
+        "upload_open": is_open,
+        "unlock_at_iso": UPLOAD_UNLOCK_IST.isoformat(),
+        "server_now_iso": now_ist.isoformat(),
+        "seconds_remaining": max(0, remaining),
+        "unlock_label_en": "Jan 14, 2027 at 11:00 AM IST",
+        "unlock_label_te": "జనవరి 14, 2027 ఉదయం 11:00 గంటలకు",
+    }
+
+
 def cleanup_expired_uploads(db: Session) -> int:
     """
     Automatically remove completed user-uploaded recording dance events
-    once their scheduled duration has passed, so visitors never waste a trip.
+    once their 3-hour window has passed, so visitors never waste a trip.
     """
     now_utc = datetime.now(timezone.utc)
     uploaded_rows = (
@@ -82,17 +100,11 @@ def cleanup_expired_uploads(db: Session) -> int:
 
 
 def compute_event_expiry_utc(start_time_hhmm: str, duration_hours: int) -> datetime:
-    """
-    Compute exact UTC expiry timestamp from IST start time + duration.
-    If the start time + duration window is still ahead today, expire at start + duration.
-    Otherwise schedule for the upcoming start time window (next occurrence) or at least +duration from now.
-    """
     now_ist = datetime.now(IST_TZ)
     hour, minute = [int(p) for p in start_time_hhmm.split(":")]
     start_ist = now_ist.replace(hour=hour, minute=minute, second=0, microsecond=0)
     end_ist = start_ist + timedelta(hours=duration_hours)
 
-    # If the event already ended earlier today (e.g. uploaded late night for next evening), shift +1 day
     if end_ist <= now_ist:
         start_ist = start_ist + timedelta(days=1)
         end_ist = start_ist + timedelta(hours=duration_hours)
@@ -108,7 +120,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Sankranti 2027 Recording Dance — Visit & Upload API",
-    version="2.3.0",
+    version="3.0.0",
     lifespan=lifespan,
 )
 
@@ -152,12 +164,17 @@ def _to_spot_out(
     )
 
 
+@app.get("/api/upload-status")
+def upload_status():
+    """Authoritative server timer for the Jan 14, 2027 11:00 AM IST automatic upload unlock."""
+    return get_upload_window_status()
+
+
 @app.get("/api/health")
 def health(db: Session = Depends(get_db)):
     ensure_db_initialized()
     cleanup_expired_uploads(db)
-    total = db.query(func.count(RecordingSpot.id)).scalar() or 0
-    uploads = (
+    total = (
         db.query(func.count(RecordingSpot.id))
         .filter(RecordingSpot.source_type == "user_upload")
         .scalar()
@@ -167,32 +184,31 @@ def health(db: Session = Depends(get_db)):
         "status": "ok",
         "festival_year": 2027,
         "total_spots": total,
-        "user_uploads": uploads,
+        "user_uploads": total,
+        **get_upload_window_status(),
     }
 
 
 @app.get("/api/spots", response_model=list[SpotOut])
 def list_spots(
-    source: Optional[str] = Query(default=None),
     lat: Optional[float] = Query(default=None, ge=-90.0, le=90.0),
     lng: Optional[float] = Query(default=None, ge=-180.0, le=180.0),
     db: Session = Depends(get_db),
 ):
-    """Returns active 2027 recording dance spots (expired user uploads are auto-removed)."""
+    """Returns ONLY genuine active user-uploaded 2027 spots (zero fake data; expired uploads auto-removed)."""
     ensure_db_initialized()
     cleanup_expired_uploads(db)
 
-    q = db.query(RecordingSpot)
-    if source in {"user_upload", "hub_2027"}:
-        q = q.filter(RecordingSpot.source_type == source)
-
-    rows = q.order_by(RecordingSpot.created_at.desc()).all()
+    rows = (
+        db.query(RecordingSpot)
+        .filter(RecordingSpot.source_type == "user_upload")
+        .order_by(RecordingSpot.created_at.desc())
+        .all()
+    )
     items = [_to_spot_out(s, lat, lng) for s in rows]
 
     if lat is not None and lng is not None:
         items.sort(key=lambda x: x.distance_km if x.distance_km is not None else 99999.0)
-    else:
-        items.sort(key=lambda x: (0 if x.source_type == "user_upload" else 1, -x.id))
     return items
 
 
@@ -202,16 +218,16 @@ def search_by_village(
     radius_km: float = Query(default=65.0, gt=1.0, le=300.0),
     db: Session = Depends(get_db),
 ):
-    """
-    Search village-by-village:
-    - Automatically removes expired completed uploads first
-    - Finds matching village(s) + nearby villages within radius_km sorted by real distance
-    """
+    """Search real uploaded spots village-by-village + nearby uploaded villages sorted by km."""
     ensure_db_initialized()
     cleanup_expired_uploads(db)
 
     term = q.strip().lower()
-    all_rows = db.query(RecordingSpot).all()
+    all_rows = (
+        db.query(RecordingSpot)
+        .filter(RecordingSpot.source_type == "user_upload")
+        .all()
+    )
 
     matched_rows = [
         r
@@ -224,15 +240,8 @@ def search_by_village(
     if not matched_rows:
         return VillageSearchResponse(query=q.strip(), anchor_village=None, matched=[], nearby=[])
 
-    matched_rows.sort(
-        key=lambda r: (
-            0 if term in (r.village_name or "").lower() else 1,
-            0 if r.source_type == "user_upload" else 1,
-        )
-    )
     anchor = matched_rows[0]
     matched_ids = {r.id for r in matched_rows}
-
     matched_out = [_to_spot_out(r, anchor.latitude, anchor.longitude) for r in matched_rows]
 
     nearby_out: list[SpotOut] = []
@@ -260,16 +269,22 @@ def upload_spot(
     db: Session = Depends(get_db),
 ):
     """
-    Open mobile camera upload (no login required):
-    Village Name + Start Time + Duration (Auto-Remove) + Camera Photo + Exact Current Location.
+    Open mobile camera upload — automatically unlocks at Jan 14, 2027 11:00 AM IST.
     """
     ensure_db_initialized()
     cleanup_expired_uploads(db)
 
+    # Authoritative server-side unlock check (automatically opens at exact Jan 14 2027 11:00 AM IST)
+    window = get_upload_window_status()
+    if not window["upload_open"]:
+        raise HTTPException(
+            status_code=403,
+            detail="అప్‌లోడ్స్ జనవరి 14, 2027 ఉదయం 11:00 గంటలకు ఆటోమేటిక్‌గా ప్రారంభమవుతాయి. (Uploads automatically open on Jan 14, 2027 at 11:00 AM IST.)",
+        )
+
     ip = get_client_ip(request)
     rate_limiter.check(f"upload:{ip}", max_requests=12, window_seconds=600)
 
-    # Reject overly imprecise GPS (> 250m) so visitors always reach the exact village stage
     if payload.gps_accuracy_meters is not None and payload.gps_accuracy_meters > 250:
         raise HTTPException(
             status_code=400,
@@ -322,7 +337,6 @@ def upload_spot(
     db.commit()
     db.refresh(spot)
 
-    # Trigger YouTube-style mobile Web Push notifications to all opted-in devices
     try:
         send_new_spot_push_notifications(db, spot)
     except Exception:

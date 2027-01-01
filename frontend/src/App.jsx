@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, BellRing, Camera, CheckCircle2, MapPin, XCircle } from "lucide-react";
+import { Bell, BellRing, Camera, CheckCircle2, Lock, MapPin, XCircle } from "lucide-react";
 import VisitView from "./components/VisitView";
 import UploadView from "./components/UploadView";
 import NotificationPromptBanner from "./components/NotificationPromptBanner";
@@ -15,11 +15,25 @@ import {
   syncExistingPushSubscription,
 } from "./lib/notifications";
 
+// Exact automatic upload release time: Jan 14, 2027 at 11:00:00 AM IST
+const DEFAULT_UNLOCK_EPOCH_MS = Date.parse("2027-01-14T11:00:00+05:30");
+
 export default function App() {
   const [tab, setTab] = useState("visit"); // visit | upload
   const [spots, setSpots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
+
+  // Authoritative server-synced upload unlock timer state
+  const [unlockEpochMs, setUnlockEpochMs] = useState(DEFAULT_UNLOCK_EPOCH_MS);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [remainingSeconds, setRemainingSeconds] = useState(() =>
+    Math.max(0, Math.ceil((DEFAULT_UNLOCK_EPOCH_MS - Date.now()) / 1000))
+  );
+  const [uploadOpen, setUploadOpen] = useState(
+    () => Date.now() >= DEFAULT_UNLOCK_EPOCH_MS
+  );
+  const announcedUnlockRef = useRef(Date.now() >= DEFAULT_UNLOCK_EPOCH_MS);
 
   const [permState, setPermState] = useState(() => getNotificationPermissionState());
   const [showNotifPrompt, setShowNotifPrompt] = useState(false);
@@ -38,7 +52,59 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Pre-register Service Worker & continuously keep browser/OS notification state in sync
+  // Fetch authoritative server upload-unlock schedule & clock offset
+  const syncUploadWindow = useCallback(async () => {
+    try {
+      const status = await api.getUploadStatus();
+      const targetMs = Date.parse(status.unlock_at_iso);
+      const serverNowMs = Date.parse(status.server_now_iso);
+      if (!Number.isNaN(targetMs) && !Number.isNaN(serverNowMs)) {
+        setUnlockEpochMs(targetMs);
+        setServerOffsetMs(serverNowMs - Date.now());
+        setRemainingSeconds(status.seconds_remaining);
+        setUploadOpen(Boolean(status.upload_open));
+        if (status.upload_open) {
+          announcedUnlockRef.current = true;
+        }
+      }
+    } catch {
+      // Fall back to client clock against DEFAULT_UNLOCK_EPOCH_MS
+    }
+  }, []);
+
+  useEffect(() => {
+    syncUploadWindow();
+  }, [syncUploadWindow]);
+
+  // Live 1-second timer that AUTOMATICALLY releases uploads at exact Jan 14, 2027 11:00:00 AM IST
+  useEffect(() => {
+    if (uploadOpen) return;
+
+    const tick = () => {
+      const adjustedNow = Date.now() + serverOffsetMs;
+      const diffMs = unlockEpochMs - adjustedNow;
+      if (diffMs <= 0) {
+        setRemainingSeconds(0);
+        setUploadOpen(true);
+        syncUploadWindow();
+        if (!announcedUnlockRef.current) {
+          announcedUnlockRef.current = true;
+          notify(
+            "🎉 అప్‌లోడ్స్ ఓపెన్ అయ్యాయి! ఇప్పుడు లొకేషన్ అప్‌లోడ్ చేయవచ్చు (Uploads are now LIVE!)",
+            "success"
+          );
+        }
+      } else {
+        setRemainingSeconds(Math.ceil(diffMs / 1000));
+      }
+    };
+
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [uploadOpen, unlockEpochMs, serverOffsetMs, syncUploadWindow, notify]);
+
+  // Pre-register Service Worker & live-sync mobile notification permissions
   useEffect(() => {
     registerPushServiceWorker();
 
@@ -53,8 +119,6 @@ export default function App() {
     }
 
     syncPermissionState();
-
-    // Listen for live permission changes (e.g., user enables Notifications in Android App Settings and returns!)
     window.addEventListener("focus", syncPermissionState);
     document.addEventListener("visibilitychange", syncPermissionState);
 
@@ -69,7 +133,6 @@ export default function App() {
         .catch(() => {});
     }
 
-    // Show cookie-style banner ONLY when permission is "default" (not yet allowed or blocked)
     let bannerTimer = null;
     if (getNotificationPermissionState() === "default" && !getSavedNotificationChoice()) {
       bannerTimer = setTimeout(() => {
@@ -125,7 +188,6 @@ export default function App() {
     loadSpots();
   }, [loadSpots]);
 
-  // Poll every 25s when opted-in so open browsers/PWAs also trigger instant display alerts
   useEffect(() => {
     if (!notifEnabled) return;
     const interval = setInterval(() => {
@@ -135,7 +197,6 @@ export default function App() {
   }, [notifEnabled, loadSpots]);
 
   function handleAcceptNotifications() {
-    // Synchronous call preserves mobile user gesture so native OS dialog pops immediately!
     return requestMobileNotificationPermissionDirect().then((res) => {
       setPermState(getNotificationPermissionState());
       setShowNotifPrompt(false);
@@ -171,7 +232,6 @@ export default function App() {
       return;
     }
 
-    // Trigger native mobile notification permission DIRECTLY when tapping Bell!
     handleAcceptNotifications();
   }
 
@@ -216,13 +276,12 @@ export default function App() {
                   రికార్డింగ్ డాన్స్ లొకేషన్స్
                 </p>
                 <p className="text-[10px] text-emerald-100/90 mt-0.5">
-                  Visit &amp; Upload Village Spots
+                  100% Real Camera Uploads Only
                 </p>
               </div>
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Notification Bell Toggle */}
               <button
                 type="button"
                 onClick={handleBellClick}
@@ -246,7 +305,7 @@ export default function App() {
               </button>
 
               <span className="px-2.5 py-1 rounded-full bg-amber-400 text-[#143D1D] text-[11px] font-extrabold shadow">
-                {spots.length} Spots
+                {spots.length} Live
               </span>
             </div>
           </div>
@@ -259,17 +318,25 @@ export default function App() {
           <VisitView
             spots={spots}
             loading={loading}
+            uploadOpen={uploadOpen}
+            remainingSeconds={remainingSeconds}
+            notifEnabled={notifEnabled}
+            onEnableNotifications={handleAcceptNotifications}
             onOpenUpload={() => setTab("upload")}
           />
         ) : (
           <UploadView
+            uploadOpen={uploadOpen}
+            remainingSeconds={remainingSeconds}
+            notifEnabled={notifEnabled}
+            onEnableNotifications={handleAcceptNotifications}
             onUploadSuccess={handleUploadSuccess}
             onBack={() => setTab("visit")}
           />
         )}
       </main>
 
-      {/* Cookie-Style Mobile Notification Consent Banner (hidden once granted or dismissed) */}
+      {/* Cookie-Style Mobile Notification Consent Banner */}
       <NotificationPromptBanner
         visible={showNotifPrompt && permState === "default"}
         onAccept={handleAcceptNotifications}
@@ -302,7 +369,7 @@ export default function App() {
                 : "bg-orange-50 text-orange-600 border border-orange-200"
             }`}
           >
-            <Camera className="w-4 h-4" />
+            {uploadOpen ? <Camera className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
             <span>Upload</span>
             <span className="font-telugu font-semibold opacity-90">అప్‌లోడ్</span>
           </button>

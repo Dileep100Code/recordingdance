@@ -30,6 +30,8 @@ async function apiFetch(path, options = {}) {
 }
 
 export const api = {
+  getUploadStatus: () => apiFetch("/api/upload-status"),
+
   getSpots: (params = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {

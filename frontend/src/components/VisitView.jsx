@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  Bell,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -21,17 +22,9 @@ import {
   X,
 } from "lucide-react";
 import { api, getGoogleMapsUrl, resolveMediaUrl } from "../lib/api";
+import UploadCountdownCard from "./UploadCountdownCard";
 
 const HOME_PREVIEW_COUNT = 4;
-
-const QUICK_VILLAGES = [
-  "Bhimavaram",
-  "Amalapuram",
-  "Kothapeta",
-  "Palakollu",
-  "Razole",
-  "Tanuku",
-];
 
 function formatTime12h(hhmm) {
   if (!hhmm || !hhmm.includes(":")) return "";
@@ -54,12 +47,11 @@ function getRemainingLabel(expiresAtIso) {
 }
 
 function SpotCard({ spot, badgeDistanceLabel }) {
-  const isUpload = spot.source_type === "user_upload";
-  const remaining = isUpload ? getRemainingLabel(spot.expires_at) : null;
+  const remaining = getRemainingLabel(spot.expires_at);
 
   return (
     <article className="bg-white rounded-2xl border border-[#DCE8DA] shadow-sm overflow-hidden">
-      <div className="relative h-40 bg-[#EBF3E9]">
+      <div className="relative h-44 bg-[#EBF3E9]">
         <img
           src={resolveMediaUrl(spot.photo_url)}
           alt={spot.village_name}
@@ -68,26 +60,10 @@ function SpotCard({ spot, badgeDistanceLabel }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/20" />
 
-        {/* Top Badges */}
         <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5">
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md ${
-              isUpload
-                ? "bg-orange-500/95 text-white"
-                : "bg-[#1F6E3C]/90 text-white"
-            }`}
-          >
-            {isUpload ? (
-              <>
-                <Camera className="w-3 h-3" />
-                <span>Original Camera Photo</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-3 h-3" />
-                <span>2027 Sankranti Vibes</span>
-              </>
-            )}
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold backdrop-blur-md bg-orange-500/95 text-white">
+            <Camera className="w-3 h-3" />
+            <span>Original Camera Photo</span>
           </span>
 
           {spot.distance_km != null && (
@@ -97,7 +73,6 @@ function SpotCard({ spot, badgeDistanceLabel }) {
           )}
         </div>
 
-        {/* Bottom Overlay Village Name & Start Time */}
         <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
           <h3 className="font-telugu font-extrabold text-base text-white drop-shadow">
             {spot.village_name}
@@ -115,7 +90,7 @@ function SpotCard({ spot, badgeDistanceLabel }) {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
             <p className="text-xs font-semibold text-slate-700 truncate">
-              {spot.district || spot.source_note}
+              {spot.source_note || "Camera Verified Upload"}
             </p>
             <p className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
               <MapPin className="w-3 h-3 text-[#1F6E3C] shrink-0" />
@@ -142,12 +117,11 @@ function SpotCard({ spot, badgeDistanceLabel }) {
           </a>
         </div>
 
-        {/* Auto-Remove Countdown Strip for Uploaded Live Spots */}
-        {isUpload && remaining && (
+        {remaining && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
             <span className="flex items-center gap-1 font-telugu">
               <Timer className="w-3.5 h-3.5 text-orange-600" />
-              <span>ఈవెంట్ తర్వాత ఆటో-రిమూవ్</span>
+              <span>ఈవెంట్ తర్వాత ఆటో-రిమూవ్ (3 hrs)</span>
             </span>
             <span className="font-bold text-orange-700">{remaining}</span>
           </div>
@@ -196,7 +170,7 @@ function GuidelinesSection() {
                 ప్రారంభ సమయం (Start Time) &amp; ఆటో-రిమూవ్ టైమర్ చూసుకుని బయలుదేరండి.
               </p>
               <p className="text-[11px] text-slate-500">
-                Uploaded events automatically disappear after the recording dance finishes so your travel time is never wasted going to a completed spot.
+                Uploaded events automatically disappear after 3 hours so your travel time is never wasted going to a completed spot.
               </p>
             </div>
           </li>
@@ -208,7 +182,7 @@ function GuidelinesSection() {
                 మీ గ్రామం పేరుతో సెర్చ్ చేసి దగ్గరలోని గ్రామాలు &amp; దూరం (km) తెలుసుకోండి.
               </p>
               <p className="text-[11px] text-slate-500">
-                Use the Village Search bar above to see nearby villages sorted by exact distance and tap “Visit” for Google Maps directions.
+                Use the Village Search bar above to see nearby uploaded villages sorted by exact distance and tap “Visit” for Google Maps directions.
               </p>
             </div>
           </li>
@@ -317,7 +291,15 @@ function GuidelinesSection() {
   );
 }
 
-export default function VisitView({ spots, loading, onOpenUpload }) {
+export default function VisitView({
+  spots,
+  loading,
+  uploadOpen,
+  remainingSeconds,
+  notifEnabled,
+  onEnableNotifications,
+  onOpenUpload,
+}) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState(null);
@@ -345,11 +327,6 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
     runVillageSearch(query);
   }
 
-  function handleQuickVillage(name) {
-    setQuery(name);
-    runVillageSearch(name);
-  }
-
   function clearSearch() {
     setQuery("");
     setSearchResult(null);
@@ -360,23 +337,31 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
 
   return (
     <div className="flex-1 flex flex-col">
-      {/* Directly Below Navbar: Clear Upload Location Action + Village Search */}
+      {/* Directly Below Navbar: Active Upload Button (after Jan 14 11AM) OR Live Countdown Timer */}
       <div className="px-3.5 pt-3.5 pb-3 bg-white border-b border-[#DCE8DA] space-y-3">
-        {/* Big Clear Upload Location Button */}
-        <button
-          type="button"
-          onClick={onOpenUpload}
-          className="btn-sankranti w-full py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2.5 text-sm font-extrabold"
-        >
-          <Camera className="w-5 h-5" />
-          <span>Upload Location</span>
-          <span className="font-telugu font-semibold text-orange-100 text-xs">
-            • లొకేషన్ అప్‌లోడ్ చేయండి
-          </span>
-        </button>
+        {uploadOpen ? (
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="btn-sankranti w-full py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2.5 text-sm font-extrabold"
+          >
+            <Camera className="w-5 h-5" />
+            <span>Upload Location</span>
+            <span className="font-telugu font-semibold text-orange-100 text-xs">
+              • లొకేషన్ అప్‌లోడ్ చేయండి
+            </span>
+          </button>
+        ) : (
+          <UploadCountdownCard
+            remainingSeconds={remainingSeconds}
+            compact
+            notifEnabled={notifEnabled}
+            onEnableNotifications={onEnableNotifications}
+          />
+        )}
 
-        {/* Below Upload Location Button: Village Search Input + Search Button */}
-        <form onSubmit={handleFormSubmit} className="space-y-2">
+        {/* Village Search Input + Search Button */}
+        <form onSubmit={handleFormSubmit}>
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -388,7 +373,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                   setQuery(v);
                   if (!v.trim()) setSearchResult(null);
                 }}
-                placeholder="Search by village (e.g. Bhimavaram)..."
+                placeholder="Search by village name..."
                 className="w-full rounded-xl bg-[#F2F7F1] border border-[#CFE0CC] pl-9 pr-8 py-2.5 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#1F6E3C] transition font-telugu"
               />
               {query && (
@@ -416,36 +401,18 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
               <span>Search</span>
             </button>
           </div>
-
-          {/* Quick Village Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {QUICK_VILLAGES.map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => handleQuickVillage(v)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition ${
-                  searchResult?.query?.toLowerCase() === v.toLowerCase()
-                    ? "bg-[#1F6E3C] text-white border-[#1F6E3C]"
-                    : "bg-[#F4F8F3] text-[#1F6E3C] border-[#D5E6D3] hover:bg-[#E7F2E5]"
-                }`}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
         </form>
       </div>
 
       {/* Results Area */}
       <div className="flex-1 p-3.5 space-y-4">
         {loading ? (
-          <div className="py-16 flex flex-col items-center gap-2 text-slate-500">
+          <div className="py-12 flex flex-col items-center gap-2 text-slate-500">
             <Loader2 className="w-6 h-6 animate-spin text-[#1F6E3C]" />
-            <span className="text-xs font-semibold">Loading 2027 recording dances...</span>
+            <span className="text-xs font-semibold">Loading live 2027 uploads...</span>
           </div>
         ) : searchResult ? (
-          /* SEARCH ACTIVE: Matched Village + Nearby Villages */
+          /* SEARCH ACTIVE */
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold text-slate-600">
@@ -467,16 +434,20 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                   “{searchResult.query}” గ్రామం ఇంకా అప్‌లోడ్ కాలేదు
                 </p>
                 <p className="text-xs text-slate-500">
-                  No active spot found for this village yet. Upload it with exact GPS &amp; camera!
+                  {uploadOpen
+                    ? "No active upload found for this village yet. Be the first to upload it!"
+                    : "Real uploads automatically open on Jan 14, 2027 at 11:00 AM IST."}
                 </p>
-                <button
-                  type="button"
-                  onClick={onOpenUpload}
-                  className="btn-sankranti px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>Upload This Village</span>
-                </button>
+                {uploadOpen && (
+                  <button
+                    type="button"
+                    onClick={onOpenUpload}
+                    className="btn-sankranti px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Upload This Village</span>
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -490,50 +461,103 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
                   ))}
                 </div>
 
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 flex items-center gap-1.5">
-                      <Compass className="w-3.5 h-3.5" />
-                      <span>Nearby Villages ({searchResult.nearby.length})</span>
-                    </h2>
-                    <span className="text-[11px] font-telugu text-slate-500">
-                      దగ్గరలోని గ్రామాలు
-                    </span>
-                  </div>
-
-                  {searchResult.nearby.length === 0 ? (
-                    <p className="text-xs text-slate-500 bg-white rounded-xl border border-[#DCE8DA] p-4">
-                      No other villages listed within 65 km.
-                    </p>
-                  ) : (
-                    searchResult.nearby.map((spot) => (
+                {searchResult.nearby.length > 0 && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 flex items-center gap-1.5">
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>Nearby Villages ({searchResult.nearby.length})</span>
+                      </h2>
+                      <span className="text-[11px] font-telugu text-slate-500">
+                        దగ్గరలోని గ్రామాలు
+                      </span>
+                    </div>
+                    {searchResult.nearby.map((spot) => (
                       <SpotCard
                         key={spot.id}
                         spot={spot}
                         badgeDistanceLabel="nearby"
                       />
-                    ))
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>
+        ) : spots.length === 0 ? (
+          /* ZERO FAKE DATA EMPTY STATE WITH SANKRANTI VIBES BANNER */
+          <div className="bg-white rounded-2xl border border-[#DCE8DA] shadow-sm overflow-hidden">
+            <div className="relative h-40">
+              <img
+                src="/images/vibe-stage.jpg"
+                alt="Sankranti 2027 Vibes"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#12371B]/95 via-[#12371B]/45 to-transparent" />
+              <div className="absolute top-2.5 left-2.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 text-[#143D1D] text-[10px] font-extrabold">
+                  <Sparkles className="w-3 h-3" />
+                  <span>100% Real Data Only • No Fake Entries</span>
+                </span>
+              </div>
+              <div className="absolute bottom-3 left-3.5 right-3.5 text-white">
+                <h2 className="font-telugu font-extrabold text-base">
+                  {uploadOpen
+                    ? "ఇంకా లైవ్ అప్‌లోడ్స్ రాలేదు — మొదటి లొకేషన్ మీరు అప్‌లోడ్ చేయండి!"
+                    : "సంక్రాంతి 2027 లైవ్ అప్‌లోడ్స్ జనవరి 14 ఉదయం 11:00 గంటలకు ప్రారంభం!"}
+                </h2>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3 text-center">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {uploadOpen
+                  ? "All fake data has been removed. Only real, camera-captured 2027 recording dance locations appear here."
+                  : "All fake placeholder data has been removed. Real user camera uploads will unlock automatically at 11:00 AM IST on Jan 14, 2027."}
+              </p>
+
+              {uploadOpen ? (
+                <button
+                  type="button"
+                  onClick={onOpenUpload}
+                  className="btn-sankranti w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span className="font-telugu">మొదటి లొకేషన్ అప్‌లోడ్ చేయండి (Upload Now)</span>
+                </button>
+              ) : (
+                !notifEnabled &&
+                onEnableNotifications && (
+                  <button
+                    type="button"
+                    onClick={onEnableNotifications}
+                    className="btn-sankranti w-full py-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                  >
+                    <Bell className="w-4 h-4" />
+                    <span className="font-telugu">
+                      అప్‌లోడ్ రాగానే నోటిఫికేషన్ పొందండి (Allow Notifications)
+                    </span>
+                  </button>
+                )
+              )}
+            </div>
+          </div>
         ) : (
-          /* HOME PAGE: Show 4 Spots + View All Button */
+          /* HOME PAGE: Show 4 Live Uploads + View All Button */
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-extrabold text-sm text-slate-900">
                   {showAll
-                    ? `All Recording Dances (${spots.length})`
-                    : `Featured Recording Dances (${visibleSpots.length} of ${spots.length})`}
+                    ? `All Live Recording Dances (${spots.length})`
+                    : `Live Recording Dances (${visibleSpots.length} of ${spots.length})`}
                 </h2>
                 <p className="font-telugu text-[11px] text-slate-500">
-                  2027 సంక్రాంతి రికార్డింగ్ డాన్స్ గ్రామాలు
+                  అసలైన 2027 సంక్రాంతి కెమెరా అప్‌లోడ్స్
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#E9F4E7] text-[#1F6E3C] border border-[#CFE4CC]">
-                2027 List
+                Live 2027
               </span>
             </div>
 
@@ -541,7 +565,6 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
               <SpotCard key={spot.id} spot={spot} />
             ))}
 
-            {/* View All / Show Less Toggle Button */}
             {hasMore && (
               <button
                 type="button"
@@ -566,7 +589,7 @@ export default function VisitView({ spots, loading, onOpenUpload }) {
           </div>
         )}
 
-        {/* Telugu + English Visitor & Uploader Guidelines Section */}
+        {/* Telugu + English Visitor & Uploader Guidelines + Diginovas IT Solutions */}
         <GuidelinesSection />
       </div>
     </div>
