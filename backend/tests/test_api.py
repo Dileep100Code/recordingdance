@@ -72,7 +72,7 @@ def run_all_tests() -> None:
             assert up.status_code == 201, up.text
             created = up.json()
             assert created["village_name"] == "కొవ్వూరు (Kovvur)"
-            assert created["duration_hours"] == 3
+            assert created["duration_hours"] == 2
             assert len(client.get("/api/spots").json()) == 1
 
             # Duplicate photo rejected

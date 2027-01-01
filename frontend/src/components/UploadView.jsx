@@ -552,7 +552,7 @@ export default function UploadView({
               లొకేషన్ అప్‌లోడ్ చేయండి (2027)
             </h2>
             <p className="text-[11px] text-slate-500">
-              Auto-removes automatically in 3 hours after start time
+              Auto-removes automatically in 2 hours after start time
             </p>
           </div>
         </div>
@@ -595,7 +595,7 @@ export default function UploadView({
           )}
         </div>
 
-        {/* 2. START TIME ONLY (FIXED 3-HOUR AUTO-REMOVE) */}
+        {/* 2. START TIME ONLY (FIXED 2-HOUR AUTO-REMOVE) */}
         <div className="bg-white rounded-2xl border border-[#DCE8DA] p-4 space-y-2.5 shadow-sm">
           <label className="text-xs font-bold text-slate-700 font-telugu flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-orange-500" />
@@ -610,7 +610,7 @@ export default function UploadView({
           />
           <p className="text-[11px] text-[#1F6E3C] bg-[#F2F8F1] border border-[#D4E7D1] rounded-xl px-3 py-2 flex items-center gap-1.5 font-telugu font-medium">
             <Timer className="w-3.5 h-3.5 shrink-0" />
-            <span>ఈ పోస్ట్ 3 గంటల్లో ఆటోమేటిక్‌గా తొలగించబడుతుంది (Auto-removes in 3 hrs).</span>
+            <span>ఈ పోస్ట్ 2 గంటల్లో ఆటోమేటిక్‌గా తొలగించబడుతుంది (Auto-removes in 2 hrs).</span>
           </p>
         </div>
 

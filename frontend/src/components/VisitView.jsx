@@ -121,7 +121,7 @@ function SpotCard({ spot, badgeDistanceLabel }) {
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
             <span className="flex items-center gap-1 font-telugu">
               <Timer className="w-3.5 h-3.5 text-orange-600" />
-              <span>ఈవెంట్ తర్వాత ఆటో-రిమూవ్ (3 hrs)</span>
+              <span>ఈవెంట్ తర్వాత ఆటో-రిమూవ్ (2 hrs)</span>
             </span>
             <span className="font-bold text-orange-700">{remaining}</span>
           </div>
@@ -170,7 +170,7 @@ function GuidelinesSection() {
                 ప్రారంభ సమయం (Start Time) &amp; ఆటో-రిమూవ్ టైమర్ చూసుకుని బయలుదేరండి.
               </p>
               <p className="text-[11px] text-slate-500">
-                Uploaded events automatically disappear after 3 hours so your travel time is never wasted going to a completed spot.
+                Uploaded events automatically disappear after 2 hours so your travel time is never wasted going to a completed spot.
               </p>
             </div>
           </li>
@@ -234,10 +234,10 @@ function GuidelinesSection() {
             <Timer className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <p className="font-telugu font-semibold text-slate-800">
-                సరైన ప్రారంభ సమయం (Start Time) ఇవ్వండి — 3 గంటల్లో ఆటోమేటిక్‌గా తొలగించబడుతుంది.
+                సరైన ప్రారంభ సమయం (Start Time) ఇవ్వండి — 2 గంటల్లో ఆటోమేటిక్‌గా తొలగించబడుతుంది.
               </p>
               <p className="text-[11px] text-slate-600">
-                Enter the accurate Start Time — every uploaded listing automatically removes itself after 3 hours so visitors never visit an empty ground.
+                Enter the accurate Start Time — every uploaded listing automatically removes itself after 2 hours so visitors never visit an empty ground.
               </p>
             </div>
           </li>

@@ -20,7 +20,7 @@ class SpotOut(BaseModel):
     district: Optional[str] = None
     year: int
     start_time: Optional[str] = None
-    duration_hours: int = 3
+    duration_hours: int = 2
     expires_at: Optional[datetime] = None
     latitude: float
     longitude: float

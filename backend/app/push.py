@@ -33,7 +33,7 @@ def send_new_spot_push_notifications(db: Session, spot: RecordingSpot) -> int:
     body_parts = []
     if time_str:
         body_parts.append(f"Start: {time_str}")
-    body_parts.append("Tap to visit location • 3 గంటల్లో ఆటో-రిమూవ్")
+    body_parts.append("Tap to visit location • 2 గంటల్లో ఆటో-రిమూవ్")
 
     payload = json.dumps(
         {

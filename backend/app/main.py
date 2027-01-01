@@ -35,7 +35,7 @@ from app.telugu import format_bilingual_village_name
 
 
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
-AUTO_REMOVE_HOURS = 3
+AUTO_REMOVE_HOURS = 2
 
 # Exact automatic release time: January 14, 2027 at 11:00:00 AM IST
 UPLOAD_UNLOCK_IST = datetime(2027, 1, 14, 11, 0, 0, tzinfo=IST_TZ)
@@ -73,7 +73,7 @@ def get_upload_window_status() -> dict:
 def cleanup_expired_uploads(db: Session) -> int:
     """
     Automatically remove completed user-uploaded recording dance events
-    once their 3-hour window has passed, so visitors never waste a trip.
+    once their 2-hour window has passed, so visitors never waste a trip.
     """
     now_utc = datetime.now(timezone.utc)
     uploaded_rows = (
@@ -330,7 +330,7 @@ def upload_spot(
         image_sha256=img_bundle.sha256,
         image_dhash=img_bundle.dhash,
         source_type="user_upload",
-        source_note="Camera Verified Upload • Auto-Removes in 3 hrs",
+        source_note="Camera Verified Upload • Auto-Removes in 2 hrs",
         captured_at=payload.captured_at,
     )
     db.add(spot)
