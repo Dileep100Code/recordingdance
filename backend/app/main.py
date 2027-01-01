@@ -12,9 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.anti_fake import (
-    DUPLICATE_DHASH_THRESHOLD,
     decode_and_validate_camera_image,
-    dhash_hamming_distance,
     haversine_km,
 )
 from app.config import IS_VERCEL, UPLOAD_DIR, settings
@@ -36,6 +34,7 @@ from app.telugu import format_bilingual_village_name
 
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 AUTO_REMOVE_HOURS = 2
+DUPLICATE_LOCATION_RADIUS_METERS = 200.0
 
 # Exact automatic release time: January 14, 2027 at 11:00:00 AM IST
 UPLOAD_UNLOCK_IST = datetime(2027, 1, 14, 11, 0, 0, tzinfo=IST_TZ)
@@ -291,26 +290,27 @@ def upload_spot(
             detail="GPS లొకేషన్ ఖచ్చితంగా లేదు (±250m కంటే ఎక్కువ). ఆరుబయట నిలబడి Exact Location మళ్ళీ తీయండి. (GPS accuracy too low — please refresh exact location outdoors.)",
         )
 
+    # Detect duplicate strictly by active GPS location (within 200m), NOT by image,
+    # before processing/storing the photo so database storage is never wasted.
+    active_spots = (
+        db.query(RecordingSpot)
+        .filter(RecordingSpot.source_type == "user_upload")
+        .all()
+    )
+    for existing in active_spots:
+        dist_m = haversine_km(
+            payload.latitude, payload.longitude, existing.latitude, existing.longitude
+        ) * 1000.0
+        if dist_m <= DUPLICATE_LOCATION_RADIUS_METERS:
+            raise HTTPException(
+                status_code=409,
+                detail=f"ఈ లొకేషన్ ఇప్పటికే యాడ్ చేయబడింది — {existing.village_name} (This location is already added! Check the Visit list.)",
+            )
+
     try:
         img_bundle = decode_and_validate_camera_image(payload.photo_base64)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-    existing_uploads = (
-        db.query(RecordingSpot)
-        .filter(RecordingSpot.image_sha256.isnot(None))
-        .all()
-    )
-    for prev in existing_uploads:
-        if prev.image_sha256 == img_bundle.sha256 or (
-            prev.image_dhash
-            and dhash_hamming_distance(prev.image_dhash, img_bundle.dhash)
-            <= DUPLICATE_DHASH_THRESHOLD
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="ఈ ఫోటో ఇప్పటికే అప్‌లోడ్ చేయబడింది. కొత్త కెమెరా ఫోటో తీయండి. (Duplicate photo detected.)",
-            )
 
     photo_url, _provider = store_event_photo(img_bundle.jpeg_bytes, prefix="rd2027")
     expires_at = compute_event_expiry_utc(payload.start_time, AUTO_REMOVE_HOURS)

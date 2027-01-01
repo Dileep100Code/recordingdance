@@ -113,6 +113,7 @@ export default function UploadView({
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [duplicateLocationMsg, setDuplicateLocationMsg] = useState("");
 
   const bilingualPreview = formatBilingualVillage(villageName);
 
@@ -451,6 +452,7 @@ export default function UploadView({
   async function handleSubmit(e) {
     e.preventDefault();
     setSubmitError("");
+    setDuplicateLocationMsg("");
 
     if (!villageName.trim() || villageName.trim().length < 2) {
       setSubmitError("గ్రామం పేరు వ్రాయండి (Enter village name).");
@@ -501,7 +503,12 @@ export default function UploadView({
       setPledgeChecked(false);
       onUploadSuccess(created);
     } catch (err) {
-      setSubmitError(err.message || "Upload failed. Please try again.");
+      const msg = err.message || "Upload failed. Please try again.";
+      if (msg.toLowerCase().includes("already added") || msg.includes("ఇప్పటికే యాడ్")) {
+        setDuplicateLocationMsg(msg);
+      } else {
+        setSubmitError(msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -769,6 +776,25 @@ export default function UploadView({
             సందర్శకుల సమయం వృథా అయ్యేలా నకిలీ సమాచారం ఇవ్వడం లేదు.
           </span>
         </label>
+
+        {duplicateLocationMsg && (
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-3.5 space-y-2.5">
+            <div className="flex items-start gap-2 text-xs text-amber-900 font-semibold font-telugu">
+              <MapPin className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+              <span>{duplicateLocationMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                stopCameraStream();
+                onBack();
+              }}
+              className="btn-green w-full py-2.5 rounded-xl text-xs font-extrabold"
+            >
+              Visit List చూడండి (View Existing Location)
+            </button>
+          </div>
+        )}
 
         {submitError && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-medium flex items-start gap-2 font-telugu">

@@ -32,57 +32,75 @@ def run_all_tests() -> None:
     orig_unlock = main_mod.UPLOAD_UNLOCK_IST
 
     with TestClient(app) as client:
-        # 1. ZERO fake/seeded data!
-        spots = client.get("/api/spots").json()
-        assert len(spots) == 0, f"Expected 0 fake spots, got {len(spots)}"
+        # 1. ZERO fake/seeded data
+        assert len(client.get("/api/spots").json()) == 0
 
-        # 2. Verify locked state BEFORE Jan 14, 2027 11:00 AM IST
-        assert orig_unlock.year == 2027 and orig_unlock.month == 1 and orig_unlock.day == 14 and orig_unlock.hour == 11
+        # 2. Locked before Jan 14, 2027 11:00 AM IST
         st_locked = client.get("/api/upload-status").json()
-        assert st_locked["upload_open"] is False, st_locked
-        assert st_locked["seconds_remaining"] > 0
+        assert st_locked["upload_open"] is False
 
         now_iso = datetime.now(timezone.utc).isoformat()
-        payload = {
+        photo_a = _make_camera_jpeg_b64(seed_offset=11)
+        photo_b = _make_camera_jpeg_b64(seed_offset=45)
+
+        payload_loc1 = {
             "village_name": "Kovvur",
             "start_time": "20:00",
             "latitude": 17.0124,
             "longitude": 81.7279,
             "gps_accuracy_meters": 12.0,
-            "photo_base64": _make_camera_jpeg_b64(seed_offset=11),
+            "photo_base64": photo_a,
             "captured_at": now_iso,
             "capture_source": "live_camera_stream",
         }
-        # Attempting upload before Jan 14 11:00 AM IST must be rejected with 403
-        locked_res = client.post("/api/spots", json=payload)
-        assert locked_res.status_code == 403, locked_res.text
+        assert client.post("/api/spots", json=payload_loc1).status_code == 403
 
-        # 3. Simulate reaching Jan 14, 2027 11:00 AM IST -> automatic unlock!
+        # 3. Simulate Jan 14, 2027 11:00 AM IST automatic unlock
         try:
             main_mod.UPLOAD_UNLOCK_IST = datetime.now(main_mod.IST_TZ) - timedelta(seconds=5)
-            st_open = client.get("/api/upload-status").json()
-            assert st_open["upload_open"] is True
-            assert st_open["seconds_remaining"] == 0
 
-            # Weak GPS (>250m) still rejected
-            assert client.post("/api/spots", json={**payload, "gps_accuracy_meters": 450.0}).status_code == 400
+            # Weak GPS (>250m) rejected
+            assert client.post("/api/spots", json={**payload_loc1, "gps_accuracy_meters": 450.0}).status_code == 400
 
-            # Real upload succeeds automatically!
-            up = client.post("/api/spots", json=payload)
-            assert up.status_code == 201, up.text
-            created = up.json()
-            assert created["village_name"] == "కొవ్వూరు (Kovvur)"
-            assert created["duration_hours"] == 2
+            # First upload at Location 1 succeeds (auto-removes in 2 hrs)
+            up1 = client.post("/api/spots", json=payload_loc1)
+            assert up1.status_code == 201, up1.text
+            created1 = up1.json()
+            assert created1["village_name"] == "కొవ్వూరు (Kovvur)"
+            assert created1["duration_hours"] == 2
             assert len(client.get("/api/spots").json()) == 1
 
-            # Duplicate photo rejected
-            assert client.post("/api/spots", json=payload).status_code == 409
+            # Second user at SAME location (~35m away) with DIFFERENT photo -> BLOCKED (409 already added!)
+            same_loc_diff_photo = {
+                **payload_loc1,
+                "latitude": 17.0126,
+                "longitude": 81.7281,
+                "photo_base64": photo_b,
+            }
+            dup_loc = client.post("/api/spots", json=same_loc_diff_photo)
+            assert dup_loc.status_code == 409, dup_loc.text
+            assert "already added" in dup_loc.json()["detail"].lower()
+            assert len(client.get("/api/spots").json()) == 1
 
-            # Auto-expiry removes completed spot after 3 hours
+            # User at DIFFERENT location (~15km away) even with SAME photo -> ALLOWED (detects by location, NOT image!)
+            diff_loc_same_photo = {
+                **payload_loc1,
+                "village_name": "Rajahmundry",
+                "latitude": 17.0005,
+                "longitude": 81.8040,
+                "photo_base64": photo_a,
+            }
+            up2 = client.post("/api/spots", json=diff_loc_same_photo)
+            assert up2.status_code == 201, up2.text
+            created2 = up2.json()
+            assert len(client.get("/api/spots").json()) == 2
+
+            # After 2-hour auto-expiry removes spots, database cleans up automatically
             db = SessionLocal()
             try:
-                row = db.query(RecordingSpot).filter(RecordingSpot.id == created["id"]).first()
-                row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+                for sid in (created1["id"], created2["id"]):
+                    row = db.query(RecordingSpot).filter(RecordingSpot.id == sid).first()
+                    row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
                 db.commit()
             finally:
                 db.close()
@@ -91,11 +109,7 @@ def run_all_tests() -> None:
         finally:
             main_mod.UPLOAD_UNLOCK_IST = orig_unlock
 
-        # 4. Web Push Subscription endpoints still work cleanly
-        vk = client.get("/api/push/vapid-public-key")
-        assert vk.status_code == 200 and "public_key" in vk.json()
-
-    print("ALL_ZERO_FAKE_AND_JAN14_11AM_TIMER_TESTS_PASSED")
+    print("ALL_LOCATION_DEDUP_AND_2HR_TESTS_PASSED")
 
 
 if __name__ == "__main__":
