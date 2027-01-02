@@ -1,8 +1,19 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
 }
 
-def appBaseUrl = System.getenv("APP_BASE_URL") ?: "https://recordingdance.vercel.app"
+// Read the single shared server_url from repo-root app.config.json (same URL & DB as Web & iOS!)
+def sharedConfigFile = rootProject.file("../app.config.json")
+def configServerUrl = "https://recordingdance.vercel.app"
+if (sharedConfigFile.exists()) {
+    def parsed = new JsonSlurper().parse(sharedConfigFile)
+    if (parsed?.server_url) {
+        configServerUrl = parsed.server_url.toString().trim()
+    }
+}
+def appBaseUrl = System.getenv("APP_BASE_URL")?.trim() ?: configServerUrl
 if (appBaseUrl.endsWith("/")) {
     appBaseUrl = appBaseUrl.substring(0, appBaseUrl.length() - 1)
 }
@@ -19,8 +30,8 @@ android {
         applicationId = "com.sankranti2027.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField "String", "APP_BASE_URL", "\"${appBaseUrl}\""
     }
 

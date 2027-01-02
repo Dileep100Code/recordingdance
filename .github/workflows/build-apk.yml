@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "app.config.json"
       - "android-app/**"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
@@ -24,18 +25,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve APP_BASE_URL
+      - name: Resolve APP_BASE_URL from app.config.json
         id: url
         run: |
           BASE_URL="${{ inputs.app_base_url }}"
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="${{ vars.APP_BASE_URL }}"
+            BASE_URL=$(jq -r '.server_url // empty' app.config.json)
           fi
           if [ -z "$BASE_URL" ]; then
             BASE_URL="https://recordingdance.vercel.app"
           fi
           echo "app_base_url=$BASE_URL" >> "$GITHUB_OUTPUT"
-          echo "Building Android APK pointed to: $BASE_URL"
+          echo "Building Android APK pointed to shared server_url: $BASE_URL"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

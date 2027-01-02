@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "app.config.json"
       - "ios-app/**"
       - ".github/workflows/build-ios.yml"
   workflow_dispatch:
@@ -18,24 +19,24 @@ permissions:
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve APP_BASE_URL
+      - name: Resolve APP_BASE_URL from app.config.json
         id: url
         run: |
           BASE_URL="${{ inputs.app_base_url }}"
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="${{ vars.APP_BASE_URL }}"
+            BASE_URL=$(jq -r '.server_url // empty' app.config.json)
           fi
           if [ -z "$BASE_URL" ]; then
             BASE_URL="https://recordingdance.vercel.app"
           fi
           echo "app_base_url=$BASE_URL" >> "$GITHUB_OUTPUT"
-          echo "Building iOS app pointed to: $BASE_URL"
+          echo "Building iOS app pointed to shared server_url: $BASE_URL"
 
       - name: Install XcodeGen
         run: brew install xcodegen

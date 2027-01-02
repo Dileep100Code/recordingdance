@@ -1,4 +1,27 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+import appConfig from "../../../app.config.json";
+
+export const SHARED_SERVER_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  appConfig?.server_url ||
+  ""
+).replace(/\/$/, "");
+
+function resolveApiBase() {
+  if (typeof window === "undefined") return SHARED_SERVER_URL;
+  const host = window.location.hostname;
+  // Local dev server uses Vite proxy to local backend
+  if (host === "localhost" || host === "127.0.0.1") {
+    return (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+  }
+  // If frontend is already served from the same server_url, use same-origin relative URLs
+  if (SHARED_SERVER_URL && window.location.origin === SHARED_SERVER_URL) {
+    return "";
+  }
+  // Otherwise (e.g. Web on Vercel + Backend/DB on VPS), call the single shared server_url
+  return SHARED_SERVER_URL;
+}
+
+const API_BASE = resolveApiBase();
 
 export function resolveMediaUrl(url) {
   if (!url) return "/images/vibe-stage.jpg";

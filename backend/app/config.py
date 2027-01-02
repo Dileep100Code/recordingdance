@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -5,9 +6,26 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 IS_VERCEL = os.environ.get("VERCEL") == "1"
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent
+APP_CONFIG_PATH = REPO_ROOT / "app.config.json"
 UPLOAD_DIR = Path("/tmp/uploads") if IS_VERCEL else (BASE_DIR / "uploads")
 EVENT_UPLOAD_DIR = UPLOAD_DIR / "events"
 TRAFFIC_UPLOAD_DIR = UPLOAD_DIR / "traffic"
+
+
+def load_shared_server_url() -> str:
+    try:
+        if APP_CONFIG_PATH.exists():
+            data = json.loads(APP_CONFIG_PATH.read_text(encoding="utf-8"))
+            url = str(data.get("server_url") or "").strip().rstrip("/")
+            if url:
+                return url
+    except Exception:
+        pass
+    return "https://recordingdance.vercel.app"
+
+
+SHARED_SERVER_URL = load_shared_server_url()
 
 
 class Settings(BaseSettings):
@@ -29,11 +47,17 @@ class Settings(BaseSettings):
     VAPID_PRIVATE_KEY: str = ""
     VAPID_SUBJECT: str = "mailto:notifications@diginovas.in"
 
-    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,"
+        "https://recordingdance.vercel.app"
+    )
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        if SHARED_SERVER_URL and SHARED_SERVER_URL not in origins:
+            origins.append(SHARED_SERVER_URL)
+        return origins
 
     @property
     def effective_database_url(self) -> str:
