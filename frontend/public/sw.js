@@ -1,6 +1,6 @@
-/* Sankranti 2027 Recording Dance — Mobile Web Push Service Worker */
+/* Sankranti 2027 Recording Dance — Installable PWA & Mobile Web Push Service Worker */
 
-self.addEventListener("install", (event) => {
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
@@ -8,12 +8,18 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Network-first passthrough handler (required for reliable Android Chrome PWA install prompt)
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  event.respondWith(fetch(event.request));
+});
+
 self.addEventListener("push", (event) => {
   let data = {
     title: "🔥 New Recording Dance Uploaded!",
     body: "Tap to view location & directions on Sankranti 2027",
-    icon: "/images/sankranti-logo.jpg",
-    badge: "/images/sankranti-logo.jpg",
+    icon: "/images/icon-192.png",
+    badge: "/images/icon-192.png",
     image: "/images/sankranti-logo.jpg",
     tag: "sankranti-2027-upload",
     url: "/",
@@ -30,8 +36,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || "/images/sankranti-logo.jpg",
-    badge: data.badge || "/images/sankranti-logo.jpg",
+    icon: data.icon || "/images/icon-192.png",
+    badge: data.badge || "/images/icon-192.png",
     image: data.image || "/images/sankranti-logo.jpg",
     tag: data.tag || "sankranti-2027-upload",
     renotify: true,
