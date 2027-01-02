@@ -1,0 +1,80 @@
+name: Build Sankranti 2027 iOS App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios-app/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+    inputs:
+      app_base_url:
+        description: "Live HTTPS URL of your VPS or Vercel server (e.g. https://yourdomain.com)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve APP_BASE_URL
+        id: url
+        run: |
+          BASE_URL="${{ inputs.app_base_url }}"
+          if [ -z "$BASE_URL" ]; then
+            BASE_URL="${{ vars.APP_BASE_URL }}"
+          fi
+          if [ -z "$BASE_URL" ]; then
+            BASE_URL="https://recordingdance.vercel.app"
+          fi
+          echo "app_base_url=$BASE_URL" >> "$GITHUB_OUTPUT"
+          echo "Building iOS app pointed to: $BASE_URL"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios-app
+        run: xcodegen generate
+
+      - name: Build unsigned iOS App (arm64)
+        working-directory: ios-app
+        run: |
+          xcodebuild \
+            -project Sankranti2027.xcodeproj \
+            -scheme Sankranti2027 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            APP_BASE_URL="${{ steps.url.outputs.app_base_url }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package unsigned IPA (for TestFlight/AltStore/Xcode signing)
+        working-directory: ios-app
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Sankranti2027.app Payload/
+          zip -r ../Sankranti2027-iOS-unsigned.ipa Payload
+          ls -lh ../Sankranti2027-iOS-unsigned.ipa
+
+      - name: Upload unsigned IPA to GitHub Release (app-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view app-latest >/dev/null 2>&1; then
+            gh release upload app-latest Sankranti2027-iOS-unsigned.ipa --clobber
+          else
+            gh release create app-latest Sankranti2027-iOS-unsigned.ipa \
+              --title "Sankranti 2027 Mobile Apps" \
+              --notes "Native Android App (.apk) & unsigned iOS App (.ipa) for Sankranti 2027 Recording Dance."
+          fi

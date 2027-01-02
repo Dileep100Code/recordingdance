@@ -23,9 +23,13 @@ frontend/.env
 .DS_Store
 Thumbs.db
 
-# Android build outputs
+# Android & iOS build outputs
 android-app/.gradle/
 android-app/build/
 android-app/app/build/
 android-app/local.properties
 *.jks
+ios-app/build/
+ios-app/Payload/
+ios-app/*.xcodeproj/
+*.ipa

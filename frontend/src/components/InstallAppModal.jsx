@@ -130,24 +130,31 @@ export default function InstallAppModal({
           )}
 
           {isIOS && (
-            <div className="rounded-2xl bg-[#F4F8F3] border border-[#D5E6D3] p-3.5 space-y-2 text-xs text-slate-700">
+            <div className="rounded-2xl bg-[#F4F8F3] border border-[#D5E6D3] p-3.5 space-y-2.5 text-xs text-slate-700">
               <p className="font-extrabold text-[#1F6E3C] flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4" />
-                <span>iPhone (Safari) Install Steps:</span>
+                <span>iPhone (iOS) App Install &amp; Push Notifications:</span>
               </p>
               <ol className="list-decimal list-inside space-y-1.5 text-[11px] leading-relaxed">
                 <li>
-                  Tap the <strong>Share</strong> icon (
-                  <Share className="w-3.5 h-3.5 inline text-blue-600" />) at the bottom of Safari.
+                  Open this link in <strong>Safari</strong> on iPhone and tap the{" "}
+                  <strong>Share</strong> button (
+                  <Share className="w-3.5 h-3.5 inline text-blue-600" />).
                 </li>
                 <li>
-                  Scroll down and tap <strong>“Add to Home Screen”</strong>.
+                  Scroll down and tap <strong>“Add to Home Screen”</strong> →{" "}
+                  <strong>Add</strong>.
                 </li>
                 <li>
-                  Open the <strong>Sankranti 2027</strong> icon from your Home Screen and tap the
-                  Bell icon to allow notifications!
+                  Open the <strong>Sankranti 2027</strong> icon from your iPhone Home Screen and
+                  tap <strong>Allow Notifications</strong> — iOS 16.4+ sends real lock-screen push
+                  alerts directly!
                 </li>
               </ol>
+              <div className="pt-1 flex items-center gap-1.5 text-[10px] font-bold text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>No App Store needed • Real iOS push notifications (iOS 16.4+)</span>
+              </div>
             </div>
           )}
 

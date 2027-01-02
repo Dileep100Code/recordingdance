@@ -25,8 +25,8 @@ public class AlertPollWorker extends Worker {
     private static final String KEY_SEEN_SPOTS = "seen_spot_ids";
     private static final String KEY_SEEN_TRAFFIC = "seen_traffic_ids";
 
-    private static final String SPOTS_URL = "https://recordingdance.vercel.app/api/spots?limit=12";
-    private static final String TRAFFIC_URL = "https://recordingdance.vercel.app/api/traffic-alerts?limit=12";
+    private static final String SPOTS_URL = BuildConfig.APP_BASE_URL + "/api/spots?limit=12";
+    private static final String TRAFFIC_URL = BuildConfig.APP_BASE_URL + "/api/traffic-alerts?limit=12";
 
     public AlertPollWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);

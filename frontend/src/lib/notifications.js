@@ -16,20 +16,33 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
-export function isNativeAndroidApp() {
+function getNativeBridge() {
   try {
-    return (
-      typeof window !== "undefined" &&
-      Boolean(window.SankrantiAndroid && window.SankrantiAndroid.isNativeApp())
-    );
+    if (typeof window === "undefined") return null;
+    if (window.SankrantiAndroid && window.SankrantiAndroid.isNativeApp()) {
+      return window.SankrantiAndroid;
+    }
+    if (window.SankrantiIOS && window.SankrantiIOS.isNativeApp()) {
+      return window.SankrantiIOS;
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+export function isNativeMobileApp() {
+  return Boolean(getNativeBridge());
+}
+
+export function isNativeAndroidApp() {
+  return isNativeMobileApp();
+}
+
 export function openNativeNotificationSettings() {
-  if (isNativeAndroidApp() && typeof window.SankrantiAndroid.openNotificationSettings === "function") {
-    window.SankrantiAndroid.openNotificationSettings();
+  const bridge = getNativeBridge();
+  if (bridge && typeof bridge.openNotificationSettings === "function") {
+    bridge.openNotificationSettings();
     return true;
   }
   return false;
@@ -57,9 +70,10 @@ export function isNotificationSupported() {
 }
 
 export function getNotificationPermissionState() {
-  if (isNativeAndroidApp()) {
+  const bridge = getNativeBridge();
+  if (bridge) {
     try {
-      return window.SankrantiAndroid.getNotificationPermission() || "default";
+      return bridge.getNotificationPermission() || "default";
     } catch {
       return "default";
     }
@@ -88,9 +102,10 @@ export async function registerPushServiceWorker() {
 }
 
 export async function showSystemDisplayNotification(title, body, tag = "sankranti-2027") {
-  if (isNativeAndroidApp()) {
+  const bridge = getNativeBridge();
+  if (bridge) {
     try {
-      return Boolean(window.SankrantiAndroid.showNotification(title, body, tag));
+      return Boolean(bridge.showNotification(title, body, tag));
     } catch {
       return false;
     }
@@ -166,8 +181,9 @@ export async function syncExistingPushSubscription() {
  * - Inside browser / PWA: calls Notification.requestPermission() synchronously FIRST.
  */
 export function requestMobileNotificationPermissionDirect() {
-  // 1. Native Android APK path — real Android system Allow popup!
-  if (isNativeAndroidApp()) {
+  // 1. Native Android APK or Native iOS App path — real OS Allow popup!
+  const bridge = getNativeBridge();
+  if (bridge) {
     return new Promise((resolve) => {
       let settled = false;
       const prevHandler = window.__onSankrantiNativePermission;
@@ -182,7 +198,7 @@ export function requestMobileNotificationPermissionDirect() {
             reason:
               st === "granted"
                 ? ""
-                : "Please allow Notifications in the Android popup or App Settings.",
+                : "Please allow Notifications in the system popup or App Settings.",
           });
         }
       }, 15000);
@@ -208,14 +224,14 @@ export function requestMobileNotificationPermissionDirect() {
               state: newState || "denied",
               native: true,
               reason:
-                "Android Notification permission is turned off. Please enable Notifications in the popup or App Settings.",
+                "Notifications are turned off. Please enable Notifications in the popup or App Settings.",
             });
           }
         }
       };
 
       try {
-        window.SankrantiAndroid.requestNotificationPermission();
+        bridge.requestNotificationPermission();
       } catch {
         if (!settled) {
           settled = true;
@@ -224,7 +240,7 @@ export function requestMobileNotificationPermissionDirect() {
             ok: false,
             state: getNotificationPermissionState(),
             native: true,
-            reason: "Unable to open Android notification prompt.",
+            reason: "Unable to open mobile notification prompt.",
           });
         }
       }

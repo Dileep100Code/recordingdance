@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -36,8 +37,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String APP_URL = "https://recordingdance.vercel.app/?app=android";
-    private static final String ALLOWED_HOST = "recordingdance.vercel.app";
+    private static final String APP_URL = BuildConfig.APP_BASE_URL + "/?app=android";
+    private String allowedHost;
 
     private static final String PREFS_NAME = "sankranti_app_prefs";
     private static final String KEY_ASKED_NOTIF = "asked_notif_permission";
@@ -55,6 +56,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        allowedHost = Uri.parse(BuildConfig.APP_BASE_URL).getHost();
 
         NotificationHelper.ensureChannel(this);
         scheduleBackgroundAlertWorker();
@@ -84,6 +86,10 @@ public class MainActivity extends AppCompatActivity {
         settings.setUseWideViewPort(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+
         webView.addJavascriptInterface(new AndroidBridge(), "SankrantiAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
@@ -94,7 +100,8 @@ public class MainActivity extends AppCompatActivity {
                 String scheme = uri.getScheme();
                 String host = uri.getHost();
                 if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                        && ALLOWED_HOST.equalsIgnoreCase(host)) {
+                        && allowedHost != null
+                        && allowedHost.equalsIgnoreCase(host)) {
                     return false;
                 }
                 try {
