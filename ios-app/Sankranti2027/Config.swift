@@ -8,7 +8,7 @@ enum AppConfig {
                 return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
             }
         }
-        return "https://recordingdance.vercel.app"
+        return "https://recordingdance.online"
     }
 
     static var appLaunchURL: URL {
@@ -16,7 +16,7 @@ enum AppConfig {
     }
 
     static var allowedHost: String {
-        URL(string: baseURL)?.host?.lowercased() ?? "recordingdance.vercel.app"
+        URL(string: baseURL)?.host?.lowercased() ?? "recordingdance.online"
     }
 
     static var spotsAPIURL: URL {

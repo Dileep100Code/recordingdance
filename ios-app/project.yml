@@ -7,7 +7,7 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
-    APP_BASE_URL: "https://recordingdance.vercel.app"
+    APP_BASE_URL: "https://recordingdance.online"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
 targets:

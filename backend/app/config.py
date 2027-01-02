@@ -22,7 +22,7 @@ def load_shared_server_url() -> str:
                 return url
     except Exception:
         pass
-    return "https://recordingdance.vercel.app"
+    return "https://recordingdance.online"
 
 
 SHARED_SERVER_URL = load_shared_server_url()
@@ -49,7 +49,7 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = (
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,"
-        "https://recordingdance.vercel.app"
+        "https://recordingdance.online,https://www.recordingdance.online"
     )
 
     @property

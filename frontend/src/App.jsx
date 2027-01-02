@@ -366,13 +366,23 @@ export default function App() {
     loadTrafficAlerts();
   }, [loadSpots, loadTrafficAlerts]);
 
-  // Always poll every 20s so In-App Notifications work even if browser blocked OS push!
+  // Poll every 10s + refresh immediately when returning to the app so live alerts & DB stay in sync
   useEffect(() => {
-    const interval = setInterval(() => {
+    const refreshNow = () => {
       loadSpots({ silent: true });
       loadTrafficAlerts({ silent: true });
-    }, 20000);
-    return () => clearInterval(interval);
+    };
+    const interval = setInterval(refreshNow, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshNow();
+    };
+    window.addEventListener("focus", refreshNow);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refreshNow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadSpots, loadTrafficAlerts]);
 
   function handleAcceptNotifications() {

@@ -97,7 +97,10 @@ public class AlertPollWorker extends Worker {
                 if (id.isEmpty()) continue;
 
                 if (initialized && !seen.contains(id)) {
-                    String village = item.optString("village_name", "Nearby Road");
+                    String village = item.optString("location_label", "");
+                    if (village.isEmpty()) {
+                        village = item.optString("village_name", "Nearby Road");
+                    }
                     String title = "🚨 Traffic Alert: " + village;
                     String body = "ట్రాఫిక్ అలర్ట్ వీడియో అప్‌లోడ్ అయ్యింది • Tap to watch video!";
                     NotificationHelper.showNotification(ctx, title, body, ("traffic_" + id).hashCode());

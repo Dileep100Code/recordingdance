@@ -101,7 +101,8 @@ public class MainActivity extends AppCompatActivity {
                 String host = uri.getHost();
                 if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
                         && allowedHost != null
-                        && allowedHost.equalsIgnoreCase(host)) {
+                        && (allowedHost.equalsIgnoreCase(host)
+                            || ("www." + allowedHost).equalsIgnoreCase(host))) {
                     return false;
                 }
                 try {

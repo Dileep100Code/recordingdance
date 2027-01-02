@@ -33,7 +33,7 @@ jobs:
             BASE_URL=$(jq -r '.server_url // empty' app.config.json)
           fi
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="https://recordingdance.vercel.app"
+            BASE_URL="https://recordingdance.online"
           fi
           echo "app_base_url=$BASE_URL" >> "$GITHUB_OUTPUT"
           echo "Building Android APK pointed to shared server_url: $BASE_URL"
