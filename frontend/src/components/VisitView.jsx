@@ -287,23 +287,22 @@ export default function VisitView({
   async function handleVisitLocation(spot) {
     setCheckingVisitId(spot.id);
     try {
-      const check = await api.checkTrafficNear(spot.latitude, spot.longitude, 300);
+      const check = await api.checkTrafficNear(spot.latitude, spot.longitude, 7000);
       if (check.has_traffic_alert && check.alerts.length > 0) {
-        // Show 300m Traffic Alert Warning modal with playable 20s video before navigating!
+        // Show 7 km Traffic Alert Warning modal with exact km distance & playable 20s video!
         setTrafficWarning({
           spot,
           alerts: check.alerts,
-          radiusMeters: check.radius_meters || 300,
+          radiusKm: check.radius_km || 7,
         });
         return;
       }
       onNotify?.(
-        "✅ 300m లోపల ట్రాఫిక్ అలర్ట్ లేదు — Road Clear! Opening Google Maps...",
+        "✅ 7 km లోపల ట్రాఫిక్ అలర్ట్ లేదు — Road Clear! Opening Google Maps...",
         "success"
       );
       window.open(getGoogleMapsUrl(spot.latitude, spot.longitude), "_blank", "noopener,noreferrer");
     } catch {
-      // Fallback safely to Google Maps if traffic check fails temporarily
       window.open(getGoogleMapsUrl(spot.latitude, spot.longitude), "_blank", "noopener,noreferrer");
     } finally {
       setCheckingVisitId(null);
@@ -611,11 +610,11 @@ export default function VisitView({
         <GuidelinesSection />
       </div>
 
-      {/* 300-Meter Traffic Alert Verification Popup when tapping Visit */}
+      {/* 7 km Traffic Alert Verification Popup when tapping Visit */}
       <VisitTrafficCheckModal
         spot={trafficWarning?.spot}
         alerts={trafficWarning?.alerts}
-        radiusMeters={trafficWarning?.radiusMeters}
+        radiusKm={trafficWarning?.radiusKm || 7}
         onClose={() => setTrafficWarning(null)}
       />
     </div>

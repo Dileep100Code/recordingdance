@@ -207,7 +207,7 @@ export default function App() {
   async function handleTrafficAlertCreated(created) {
     await loadTrafficAlerts();
     notify(
-      `⚠️ ${created.location_label} ట్రాఫిక్ అలర్ట్ పోస్ట్ అయింది! 300m లోపల సందర్శకులకు అలర్ట్ కనిపిస్తుంది.`,
+      `⚠️ ${created.location_label} ట్రాఫిక్ అలర్ట్ పోస్ట్ అయింది! 7 km లోపల సందర్శకులకు వీడియోతో అలర్ట్ కనిపిస్తుంది.`,
       "success"
     );
   }

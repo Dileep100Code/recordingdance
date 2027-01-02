@@ -346,11 +346,11 @@ export default function TrafficAlertView({
           const res = await api.checkTrafficNear(
             pos.coords.latitude,
             pos.coords.longitude,
-            300
+            7000
           );
           setNearMeResult(res);
           if (!res.has_traffic_alert) {
-            onNotify("✅ 300m లోపల ట్రాఫిక్ అలర్ట్ లేదు (Road clear within 300m!)", "success");
+            onNotify("✅ 7 km లోపల ట్రాఫిక్ అలర్ట్ లేదు (Road clear within 7 km!)", "success");
           }
         } catch (err) {
           onNotify(err.message || "Could not check traffic.", "error");
@@ -360,7 +360,7 @@ export default function TrafficAlertView({
       },
       () => {
         setCheckingNearMe(false);
-        onNotify("Please allow GPS permission to check traffic within 300m.", "error");
+        onNotify("Please allow GPS permission to check traffic within 7 km.", "error");
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
@@ -429,7 +429,7 @@ export default function TrafficAlertView({
                 లైవ్ ట్రాఫిక్ అలర్ట్స్ (20s Video)
               </h2>
               <p className="text-[11px] text-slate-500">
-                Record max 20s live road video + GPS. Visitors get alerted within 300m automatically!
+                Record max 20s live road video + GPS. Visitors get alerted within 7 km with exact km distance &amp; video!
               </p>
             </div>
           </div>
@@ -460,27 +460,62 @@ export default function TrafficAlertView({
                 <Crosshair className="w-4 h-4" />
               )}
               <span className="font-telugu">
-                నా దగ్గర 300m లో ట్రాఫిక్ చెక్ చేయండి (Check 300m)
+                నా దగ్గర 7 km లో ట్రాఫిక్ చెక్ చేయండి (Check 7 km)
               </span>
             </button>
           </div>
 
           {nearMeResult && (
             <div
-              className={`rounded-xl p-3 text-xs font-semibold border ${
+              className={`rounded-2xl p-3 text-xs font-semibold border space-y-2.5 ${
                 nearMeResult.has_traffic_alert
-                  ? "bg-rose-50 border-rose-300 text-rose-800"
+                  ? "bg-rose-50 border-rose-300 text-rose-900"
                   : "bg-emerald-50 border-emerald-200 text-emerald-800"
               }`}
             >
               {nearMeResult.has_traffic_alert ? (
-                <p className="font-telugu">
-                  ⚠️ మీ దగ్గర 300 మీటర్లలో {nearMeResult.alerts.length} ట్రాఫిక్ అలర్ట్ ఉంది! క్రింద
-                  వీడియో చూడండి.
-                </p>
+                <>
+                  <p className="font-telugu font-bold">
+                    ⚠️ మీ దగ్గర 7 km పరిధిలో {nearMeResult.alerts.length} ట్రాఫిక్ అలర్ట్ ఉంది!
+                  </p>
+                  {nearMeResult.alerts.map((al) => {
+                    const kmVal =
+                      al.distance_km != null
+                        ? al.distance_km.toFixed(1)
+                        : ((al.distance_meters || 0) / 1000).toFixed(1);
+                    return (
+                      <div
+                        key={al.id}
+                        className="rounded-xl bg-white border border-rose-200 overflow-hidden shadow-sm"
+                      >
+                        <div className="px-3 py-2 bg-rose-100/70 flex items-center justify-between gap-2">
+                          <span className="font-telugu font-extrabold text-rose-800 text-[11px] truncate">
+                            🎥 Traffic Video • {al.location_label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold shrink-0">
+                            {kmVal} km away
+                          </span>
+                        </div>
+                        <div className="bg-black">
+                          <video
+                            src={resolveMediaUrl(al.video_url)}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full max-h-[200px] object-contain"
+                          />
+                        </div>
+                        <p className="px-3 py-2 text-[11px] text-slate-600 font-telugu">
+                          మీ ప్రస్తుత ప్రదేశం నుండి <strong>{kmVal} కి.మీ దూరంలో</strong> (
+                          {al.duration_seconds}s live video)
+                        </p>
+                      </div>
+                    );
+                  })}
+                </>
               ) : (
                 <p className="font-telugu">
-                  ✅ మీ దగ్గర 300 మీటర్లలో ఎటువంటి ట్రాఫిక్ జామ్ రిపోర్ట్ కాలేదు (Road Clear!).
+                  ✅ మీ దగ్గర 7 km లోపల ఎటువంటి ట్రాఫిక్ అలర్ట్ లేదు (Road Clear within 7 km!).
                 </p>
               )}
             </div>

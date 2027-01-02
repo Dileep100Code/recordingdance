@@ -73,7 +73,7 @@ export const api = {
     return apiFetch(`/api/traffic-alerts${suffix}`);
   },
 
-  checkTrafficNear: (lat, lng, radiusM = 300) =>
+  checkTrafficNear: (lat, lng, radiusM = 7000) =>
     apiFetch(
       `/api/traffic-alerts/check?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(
         lng

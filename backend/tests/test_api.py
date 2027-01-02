@@ -138,19 +138,21 @@ def run_all_tests() -> None:
         # Duplicate traffic alert within 150m blocked (409)
         assert client.post("/api/traffic-alerts", json=valid_traffic).status_code == 409
 
-        # Visit location ~110m away -> has_traffic_alert == True!
+        # Visit location ~3.3 km away (within 7 km) -> has_traffic_alert == True with distance_km & video_url!
         near_check = client.get(
             "/api/traffic-alerts/check",
-            params={"lat": 16.5459, "lng": 81.5212, "radius_m": 300},
+            params={"lat": 16.5749, "lng": 81.5212, "radius_m": 7000},
         ).json()
         assert near_check["has_traffic_alert"] is True, near_check
+        assert near_check["radius_km"] == 7.0
         assert len(near_check["alerts"]) == 1
-        assert near_check["alerts"][0]["distance_meters"] <= 300
+        assert 3.0 <= near_check["alerts"][0]["distance_km"] <= 3.6
+        assert near_check["alerts"][0]["video_url"].endswith("/video")
 
-        # Visit location ~1.1km away (> 300m) -> has_traffic_alert == False!
+        # Visit location ~11.1 km away (> 7 km) -> has_traffic_alert == False!
         far_check = client.get(
             "/api/traffic-alerts/check",
-            params={"lat": 16.5550, "lng": 81.5212, "radius_m": 300},
+            params={"lat": 16.6449, "lng": 81.5212, "radius_m": 7000},
         ).json()
         assert far_check["has_traffic_alert"] is False, far_check
         assert len(far_check["alerts"]) == 0

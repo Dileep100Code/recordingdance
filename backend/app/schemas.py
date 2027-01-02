@@ -78,6 +78,7 @@ class TrafficAlertOut(BaseModel):
     video_url: str
     video_mime: str
     distance_meters: Optional[int] = None
+    distance_km: Optional[float] = None
     expires_at: datetime
     created_at: datetime
 
@@ -85,4 +86,5 @@ class TrafficAlertOut(BaseModel):
 class TrafficCheckResponse(BaseModel):
     has_traffic_alert: bool
     radius_meters: int
+    radius_km: float
     alerts: list[TrafficAlertOut]

@@ -136,10 +136,11 @@ def _to_traffic_out(
     ref_lng: Optional[float] = None,
 ) -> TrafficAlertOut:
     dist_m = None
+    dist_km = None
     if ref_lat is not None and ref_lng is not None:
-        dist_m = int(
-            round(haversine_km(ref_lat, ref_lng, alert.latitude, alert.longitude) * 1000.0)
-        )
+        raw_km = haversine_km(ref_lat, ref_lng, alert.latitude, alert.longitude)
+        dist_km = round(raw_km, 2)
+        dist_m = int(round(raw_km * 1000.0))
     return TrafficAlertOut(
         id=alert.id,
         location_label=alert.location_label,
@@ -151,6 +152,7 @@ def _to_traffic_out(
         video_url=f"/api/traffic-alerts/{alert.id}/video",
         video_mime=alert.video_mime,
         distance_meters=dist_m,
+        distance_km=dist_km,
         expires_at=alert.expires_at,
         created_at=alert.created_at,
     )
@@ -423,12 +425,12 @@ def list_traffic_alerts(
 def check_traffic_near_location(
     lat: float = Query(..., ge=-90.0, le=90.0),
     lng: float = Query(..., ge=-180.0, le=180.0),
-    radius_m: int = Query(default=300, ge=50, le=5000),
+    radius_m: int = Query(default=7000, ge=50, le=25000),
     db: Session = Depends(get_db),
 ):
     """
-    Verify if there is any active traffic alert within 300 meters of a target location.
-    Called automatically whenever a visitor taps 'Visit' on any recording dance location!
+    Verify if there is any active traffic alert within 7 km (7000m) of a target location.
+    Reports exact kilometer distance and live traffic alert video URL.
     """
     ensure_db_initialized()
     cleanup_expired_traffic_alerts(db)
@@ -444,6 +446,7 @@ def check_traffic_near_location(
     return TrafficCheckResponse(
         has_traffic_alert=len(nearby) > 0,
         radius_meters=radius_m,
+        radius_km=round(radius_m / 1000.0, 2),
         alerts=nearby,
     )
 
