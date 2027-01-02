@@ -7,6 +7,7 @@ IS_VERCEL = os.environ.get("VERCEL") == "1"
 BASE_DIR = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = Path("/tmp/uploads") if IS_VERCEL else (BASE_DIR / "uploads")
 EVENT_UPLOAD_DIR = UPLOAD_DIR / "events"
+TRAFFIC_UPLOAD_DIR = UPLOAD_DIR / "traffic"
 
 
 class Settings(BaseSettings):
@@ -54,3 +55,4 @@ class Settings(BaseSettings):
 
 settings = Settings()
 EVENT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+TRAFFIC_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

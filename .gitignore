@@ -11,6 +11,8 @@ __pycache__/
 backend/*.db
 backend/uploads/events/*.jpg
 backend/uploads/events/*.png
+backend/uploads/traffic/*.webm
+backend/uploads/traffic/*.mp4
 *.sqlite3
 
 # Environment & Editor

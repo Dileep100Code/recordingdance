@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, BellRing, Camera, CheckCircle2, Lock, MapPin, XCircle } from "lucide-react";
+import { AlertTriangle, Bell, BellRing, Camera, CheckCircle2, Lock, MapPin, XCircle } from "lucide-react";
 import VisitView from "./components/VisitView";
 import UploadView from "./components/UploadView";
+import TrafficAlertView from "./components/TrafficAlertView";
 import NotificationPromptBanner from "./components/NotificationPromptBanner";
 import { api } from "./lib/api";
 import {
@@ -19,9 +20,11 @@ import {
 const DEFAULT_UNLOCK_EPOCH_MS = Date.parse("2027-01-14T11:00:00+05:30");
 
 export default function App() {
-  const [tab, setTab] = useState("visit"); // visit | upload
+  const [tab, setTab] = useState("visit"); // visit | traffic | upload
   const [spots, setSpots] = useState([]);
+  const [trafficAlerts, setTrafficAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [trafficLoading, setTrafficLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
   // Authoritative server-synced upload unlock timer state
@@ -184,9 +187,30 @@ export default function App() {
     [notify]
   );
 
+  const loadTrafficAlerts = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setTrafficLoading(true);
+    try {
+      const data = await api.getTrafficAlerts();
+      setTrafficAlerts(data);
+    } catch {
+      // non-fatal
+    } finally {
+      if (!silent) setTrafficLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadSpots();
-  }, [loadSpots]);
+    loadTrafficAlerts();
+  }, [loadSpots, loadTrafficAlerts]);
+
+  async function handleTrafficAlertCreated(created) {
+    await loadTrafficAlerts();
+    notify(
+      `⚠️ ${created.location_label} ట్రాఫిక్ అలర్ట్ పోస్ట్ అయింది! 300m లోపల సందర్శకులకు అలర్ట్ కనిపిస్తుంది.`,
+      "success"
+    );
+  }
 
   useEffect(() => {
     if (!notifEnabled) return;
@@ -323,6 +347,14 @@ export default function App() {
             notifEnabled={notifEnabled}
             onEnableNotifications={handleAcceptNotifications}
             onOpenUpload={() => setTab("upload")}
+            onNotify={notify}
+          />
+        ) : tab === "traffic" ? (
+          <TrafficAlertView
+            alerts={trafficAlerts}
+            loading={trafficLoading}
+            onAlertCreated={handleTrafficAlertCreated}
+            onNotify={notify}
           />
         ) : (
           <UploadView
@@ -343,35 +375,55 @@ export default function App() {
         onDismiss={handleDismissPrompt}
       />
 
-      {/* Simple Mobile 2-Tab Bottom Bar */}
-      <nav className="sticky bottom-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#DCE8DA] px-3.5 pt-2 pb-safe">
-        <div className="grid grid-cols-2 gap-2.5">
+      {/* Mobile 3-Tab Bottom Bar: Visit | Traffic | Upload */}
+      <nav className="sticky bottom-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#DCE8DA] px-3 pt-2 pb-safe">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => setTab("visit")}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 transition ${
+            className={`py-2.5 rounded-2xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
               tab === "visit"
                 ? "btn-green"
                 : "bg-[#F2F7F1] text-[#1F6E3C] border border-[#D5E6D3]"
             }`}
           >
-            <MapPin className="w-4 h-4" />
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
             <span>Visit</span>
-            <span className="font-telugu font-semibold opacity-90">చూడండి</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("traffic")}
+            className={`relative py-2.5 rounded-2xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+              tab === "traffic"
+                ? "bg-rose-600 text-white shadow"
+                : "bg-rose-50 text-rose-700 border border-rose-200"
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>Traffic</span>
+            {trafficAlerts.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-amber-300 text-slate-900">
+                {trafficAlerts.length}
+              </span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setTab("upload")}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 transition ${
+            className={`py-2.5 rounded-2xl text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
               tab === "upload"
                 ? "btn-sankranti"
                 : "bg-orange-50 text-orange-600 border border-orange-200"
             }`}
           >
-            {uploadOpen ? <Camera className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
+            {uploadOpen ? (
+              <Camera className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+            )}
             <span>Upload</span>
-            <span className="font-telugu font-semibold opacity-90">అప్‌లోడ్</span>
           </button>
         </div>
       </nav>

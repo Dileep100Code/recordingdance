@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 import app.main as main_mod
 from app.database import SessionLocal
 from app.main import app
-from app.models import RecordingSpot
+from app.models import RecordingSpot, TrafficAlert
 from app.telugu import format_bilingual_village_name
 
 
@@ -109,7 +109,63 @@ def run_all_tests() -> None:
         finally:
             main_mod.UPLOAD_UNLOCK_IST = orig_unlock
 
-    print("ALL_LOCATION_DEDUP_AND_2HR_TESTS_PASSED")
+        # 4. Traffic Alert: 20-second max video + exact GPS + 300-meter Visit check
+        fake_webm_b64 = "data:video/webm;base64," + base64.b64encode(b"\x1a\x45\xdf\xa3" + b"0" * 4096).decode("ascii")
+        # > 20s video rejected
+        too_long = {
+            "location_label": "Bhimavaram Bridge",
+            "severity": "HEAVY",
+            "duration_seconds": 25,
+            "latitude": 16.5449,
+            "longitude": 81.5212,
+            "gps_accuracy_meters": 15.0,
+            "video_base64": fake_webm_b64,
+            "video_mime": "video/webm",
+        }
+        assert client.post("/api/traffic-alerts", json=too_long).status_code == 422
+
+        # Valid 15s traffic alert succeeds
+        valid_traffic = {**too_long, "duration_seconds": 15}
+        tr = client.post("/api/traffic-alerts", json=valid_traffic)
+        assert tr.status_code == 201, tr.text
+        created_tr = tr.json()
+        assert created_tr["duration_seconds"] == 15
+
+        # Streamable video endpoint returns 200 OK binary bytes
+        vid_res = client.get(created_tr["video_url"])
+        assert vid_res.status_code == 200 and vid_res.headers["content-type"].startswith("video/webm")
+
+        # Duplicate traffic alert within 150m blocked (409)
+        assert client.post("/api/traffic-alerts", json=valid_traffic).status_code == 409
+
+        # Visit location ~110m away -> has_traffic_alert == True!
+        near_check = client.get(
+            "/api/traffic-alerts/check",
+            params={"lat": 16.5459, "lng": 81.5212, "radius_m": 300},
+        ).json()
+        assert near_check["has_traffic_alert"] is True, near_check
+        assert len(near_check["alerts"]) == 1
+        assert near_check["alerts"][0]["distance_meters"] <= 300
+
+        # Visit location ~1.1km away (> 300m) -> has_traffic_alert == False!
+        far_check = client.get(
+            "/api/traffic-alerts/check",
+            params={"lat": 16.5550, "lng": 81.5212, "radius_m": 300},
+        ).json()
+        assert far_check["has_traffic_alert"] is False, far_check
+        assert len(far_check["alerts"]) == 0
+
+        # Cleanup expired traffic alert
+        db = SessionLocal()
+        try:
+            row = db.query(TrafficAlert).filter(TrafficAlert.id == created_tr["id"]).first()
+            row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.commit()
+        finally:
+            db.close()
+        assert len(client.get("/api/traffic-alerts").json()) == 0
+
+    print("ALL_TRAFFIC_300M_AND_DEDUP_TESTS_PASSED")
 
 
 if __name__ == "__main__":

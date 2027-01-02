@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api, getGoogleMapsUrl, resolveMediaUrl } from "../lib/api";
 import UploadCountdownCard from "./UploadCountdownCard";
+import VisitTrafficCheckModal from "./VisitTrafficCheckModal";
 
 const HOME_PREVIEW_COUNT = 4;
 
@@ -44,8 +45,9 @@ function getRemainingLabel(expiresAtIso) {
   return `${remMins}m left`;
 }
 
-function SpotCard({ spot, badgeDistanceLabel }) {
+function SpotCard({ spot, badgeDistanceLabel, checkingVisitId, onVisitClick }) {
   const remaining = getRemainingLabel(spot.expires_at);
+  const isChecking = checkingVisitId === spot.id;
 
   return (
     <article className="bg-white rounded-2xl border border-[#DCE8DA] shadow-sm overflow-hidden">
@@ -103,16 +105,20 @@ function SpotCard({ spot, badgeDistanceLabel }) {
             </p>
           </div>
 
-          <a
-            href={getGoogleMapsUrl(spot.latitude, spot.longitude)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-green px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
+          <button
+            type="button"
+            disabled={isChecking}
+            onClick={() => onVisitClick(spot)}
+            className="btn-green px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-75"
           >
-            <Navigation className="w-3.5 h-3.5" />
-            <span className="font-telugu">Visit</span>
-            <ExternalLink className="w-3 h-3 opacity-80" />
-          </a>
+            {isChecking ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Navigation className="w-3.5 h-3.5" />
+            )}
+            <span className="font-telugu">{isChecking ? "Checking..." : "Visit"}</span>
+            {!isChecking && <ExternalLink className="w-3 h-3 opacity-80" />}
+          </button>
         </div>
 
         {remaining && (
@@ -269,11 +275,40 @@ export default function VisitView({
   notifEnabled,
   onEnableNotifications,
   onOpenUpload,
+  onNotify,
 }) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  const [checkingVisitId, setCheckingVisitId] = useState(null);
+  const [trafficWarning, setTrafficWarning] = useState(null); // { spot, alerts, radiusMeters }
+
+  async function handleVisitLocation(spot) {
+    setCheckingVisitId(spot.id);
+    try {
+      const check = await api.checkTrafficNear(spot.latitude, spot.longitude, 300);
+      if (check.has_traffic_alert && check.alerts.length > 0) {
+        // Show 300m Traffic Alert Warning modal with playable 20s video before navigating!
+        setTrafficWarning({
+          spot,
+          alerts: check.alerts,
+          radiusMeters: check.radius_meters || 300,
+        });
+        return;
+      }
+      onNotify?.(
+        "✅ 300m లోపల ట్రాఫిక్ అలర్ట్ లేదు — Road Clear! Opening Google Maps...",
+        "success"
+      );
+      window.open(getGoogleMapsUrl(spot.latitude, spot.longitude), "_blank", "noopener,noreferrer");
+    } catch {
+      // Fallback safely to Google Maps if traffic check fails temporarily
+      window.open(getGoogleMapsUrl(spot.latitude, spot.longitude), "_blank", "noopener,noreferrer");
+    } finally {
+      setCheckingVisitId(null);
+    }
+  }
 
   async function runVillageSearch(term) {
     const clean = term.trim();
@@ -427,7 +462,13 @@ export default function VisitView({
                     <span>Matched Village ({searchResult.matched.length})</span>
                   </h2>
                   {searchResult.matched.map((spot) => (
-                    <SpotCard key={spot.id} spot={spot} badgeDistanceLabel="match" />
+                    <SpotCard
+                      key={spot.id}
+                      spot={spot}
+                      badgeDistanceLabel="match"
+                      checkingVisitId={checkingVisitId}
+                      onVisitClick={handleVisitLocation}
+                    />
                   ))}
                 </div>
 
@@ -447,6 +488,8 @@ export default function VisitView({
                         key={spot.id}
                         spot={spot}
                         badgeDistanceLabel="nearby"
+                        checkingVisitId={checkingVisitId}
+                        onVisitClick={handleVisitLocation}
                       />
                     ))}
                   </div>
@@ -532,7 +575,12 @@ export default function VisitView({
             </div>
 
             {visibleSpots.map((spot) => (
-              <SpotCard key={spot.id} spot={spot} />
+              <SpotCard
+                key={spot.id}
+                spot={spot}
+                checkingVisitId={checkingVisitId}
+                onVisitClick={handleVisitLocation}
+              />
             ))}
 
             {hasMore && (
@@ -559,9 +607,17 @@ export default function VisitView({
           </div>
         )}
 
-        {/* Telugu + English Visitor & Uploader Guidelines + Diginovas IT Solutions */}
+        {/* Telugu + English Visitor & Uploader Guidelines + Diginovas Banner */}
         <GuidelinesSection />
       </div>
+
+      {/* 300-Meter Traffic Alert Verification Popup when tapping Visit */}
+      <VisitTrafficCheckModal
+        spot={trafficWarning?.spot}
+        alerts={trafficWarning?.alerts}
+        radiusMeters={trafficWarning?.radiusMeters}
+        onClose={() => setTrafficWarning(null)}
+      />
     </div>
   );
 }

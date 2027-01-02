@@ -63,6 +63,28 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ endpoint }),
     }),
+
+  getTrafficAlerts: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch(`/api/traffic-alerts${suffix}`);
+  },
+
+  checkTrafficNear: (lat, lng, radiusM = 300) =>
+    apiFetch(
+      `/api/traffic-alerts/check?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(
+        lng
+      )}&radius_m=${encodeURIComponent(radiusM)}`
+    ),
+
+  createTrafficAlert: (payload) =>
+    apiFetch("/api/traffic-alerts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function getGoogleMapsUrl(lat, lng) {

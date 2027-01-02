@@ -47,3 +47,24 @@ class PushSubscription(Base):
     auth = Column(String(255), nullable=False)
     user_agent = Column(String(300), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TrafficAlert(Base):
+    __tablename__ = "traffic_alerts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    location_label = Column(String(160), nullable=False, index=True)
+    severity = Column(String(24), nullable=False, default="HEAVY")  # HEAVY | MODERATE
+    duration_seconds = Column(Integer, nullable=False, default=10)
+
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    gps_accuracy_meters = Column(Float, nullable=True)
+
+    # Video stored on local disk (path) or base64 data on serverless, streamed via /api/traffic-alerts/{id}/video
+    video_mime = Column(String(64), nullable=False, default="video/webm")
+    video_path = Column(String(500), nullable=True)
+    video_base64 = Column(Text, nullable=True)
+
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

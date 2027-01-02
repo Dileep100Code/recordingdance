@@ -54,3 +54,35 @@ class PushSubscribePayload(BaseModel):
 
 class PushUnsubscribePayload(BaseModel):
     endpoint: str = Field(..., min_length=10)
+
+
+class TrafficAlertCreate(BaseModel):
+    location_label: str = Field(..., min_length=2, max_length=160)
+    severity: Literal["HEAVY", "MODERATE"] = "HEAVY"
+    duration_seconds: int = Field(..., ge=1, le=20)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    gps_accuracy_meters: Optional[float] = Field(default=None, ge=0.0, le=50000.0)
+    video_base64: str = Field(..., min_length=100)
+    video_mime: str = Field(default="video/webm", max_length=64)
+
+
+class TrafficAlertOut(BaseModel):
+    id: int
+    location_label: str
+    severity: str
+    duration_seconds: int
+    latitude: float
+    longitude: float
+    gps_accuracy_meters: Optional[float] = None
+    video_url: str
+    video_mime: str
+    distance_meters: Optional[int] = None
+    expires_at: datetime
+    created_at: datetime
+
+
+class TrafficCheckResponse(BaseModel):
+    has_traffic_alert: bool
+    radius_meters: int
+    alerts: list[TrafficAlertOut]
