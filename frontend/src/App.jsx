@@ -21,6 +21,7 @@ import { api } from "./lib/api";
 import {
   getNotificationPermissionState,
   getSavedNotificationChoice,
+  isNativeAndroidApp,
   isNotificationGranted,
   registerPushServiceWorker,
   requestMobileNotificationPermissionDirect,
@@ -32,14 +33,6 @@ import {
 // Exact automatic upload release time: Jan 14, 2027 at 11:00:00 AM IST
 const DEFAULT_UNLOCK_EPOCH_MS = Date.parse("2027-01-14T11:00:00+05:30");
 
-function checkIsStandaloneApp() {
-  if (typeof window === "undefined") return false;
-  return (
-    window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
-    window.navigator?.standalone === true
-  );
-}
-
 export default function App() {
   const [tab, setTab] = useState("visit"); // visit | traffic | upload
   const [spots, setSpots] = useState([]);
@@ -48,10 +41,11 @@ export default function App() {
   const [trafficLoading, setTrafficLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // PWA Download / Install App state
+  // Download / Native Android App state
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
-  const [isInstalledApp, setIsInstalledApp] = useState(() => checkIsStandaloneApp());
+  const [isNativeApp] = useState(() => isNativeAndroidApp());
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [installReasonBlocked, setInstallReasonBlocked] = useState(false);
 
   // In-App Notification Center + Live YouTube-Style Alert Banner (works even if browser blocks OS push!)
   const [inAppNotifications, setInAppNotifications] = useState([]);
@@ -110,10 +104,9 @@ export default function App() {
       setDeferredInstallPrompt(e);
     }
     function handleInstalled() {
-      setIsInstalledApp(true);
       setDeferredInstallPrompt(null);
       setInstallModalOpen(false);
-      notify("🎉 Sankranti 2027 App installed! Open from Home Screen for notifications.", "success");
+      notify("🎉 Shortcut added! For guaranteed notifications, install the Android App (.apk).", "success");
     }
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
@@ -124,20 +117,45 @@ export default function App() {
     };
   }, [notify]);
 
-  async function handleDownloadAppClick() {
-    if (deferredInstallPrompt) {
-      try {
-        deferredInstallPrompt.prompt();
-        const choice = await deferredInstallPrompt.userChoice;
-        if (choice?.outcome === "accepted") {
-          setDeferredInstallPrompt(null);
-          return;
-        }
-      } catch {
-        // fallback to install guide modal
+  // Listen for Native Android APK permission callbacks (on launch or returning from Android Settings)
+  useEffect(() => {
+    if (!isNativeApp) return;
+    const prev = window.__onSankrantiNativePermission;
+    window.__onSankrantiNativePermission = (newState) => {
+      setPermState(newState || getNotificationPermissionState());
+      if (newState === "granted") {
+        setShowNotifPrompt(false);
       }
-    }
+      if (typeof prev === "function") {
+        try {
+          prev(newState);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    return () => {
+      window.__onSankrantiNativePermission = prev;
+    };
+  }, [isNativeApp]);
+
+  function handleDownloadAppClick() {
+    setInstallReasonBlocked(false);
     setInstallModalOpen(true);
+  }
+
+  async function handleWebShortcutInstall() {
+    if (!deferredInstallPrompt) return;
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === "accepted") {
+        setDeferredInstallPrompt(null);
+        setInstallModalOpen(false);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   // Fetch authoritative server upload-unlock schedule & clock offset
@@ -367,8 +385,11 @@ export default function App() {
           "నోటిఫికేషన్స్ ఆన్ అయ్యాయి! కొత్త అప్‌లోడ్ రాగానే మీ మొబైల్‌లో అలర్ట్ వస్తుంది.",
           "success"
         );
+      } else if (res.needsApkDownload && !isNativeApp) {
+        setInstallReasonBlocked(true);
+        setInstallModalOpen(true);
       } else {
-        notify(res.reason || "Browser blocked push — use Download App for in-app alerts!", "error");
+        notify(res.reason || "Please allow notifications to get live alerts!", "error");
       }
     });
   }
@@ -460,13 +481,13 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Download / Install App Button right in Navbar */}
-              {!isInstalledApp && (
+              {/* Download Android App (.apk) Button right in Navbar */}
+              {!isNativeApp && (
                 <button
                   type="button"
                   onClick={handleDownloadAppClick}
                   className="px-2.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#133A1D] text-[11px] font-extrabold flex items-center gap-1 shadow active:scale-95 transition"
-                  aria-label="Download Sankranti 2027 App"
+                  aria-label="Download Sankranti 2027 Android App"
                 >
                   <Download className="w-3.5 h-3.5 stroke-[2.6]" />
                   <span>App</span>
@@ -579,11 +600,12 @@ export default function App() {
         onDismiss={handleDismissPrompt}
       />
 
-      {/* Download / Install App Modal */}
+      {/* Download Android App (.apk) / Install Modal */}
       <InstallAppModal
         open={installModalOpen}
+        browserBlockedPush={installReasonBlocked}
         canNativeInstall={Boolean(deferredInstallPrompt)}
-        onNativeInstall={handleDownloadAppClick}
+        onNativeInstall={handleWebShortcutInstall}
         onClose={() => setInstallModalOpen(false)}
       />
 
@@ -592,9 +614,12 @@ export default function App() {
         open={notifDrawerOpen}
         notifications={inAppNotifications}
         permState={permState}
-        isInstalled={isInstalledApp}
+        isNativeApp={isNativeApp}
         onAllowPush={handleAcceptNotifications}
-        onOpenDownload={() => setInstallModalOpen(true)}
+        onOpenDownload={() => {
+          setInstallReasonBlocked(permState === "denied");
+          setInstallModalOpen(true);
+        }}
         onSelectNotification={(item) =>
           setTab(item.kind === "traffic" ? "traffic" : "visit")
         }

@@ -2,6 +2,9 @@ import { api } from "./api";
 
 const CHOICE_KEY = "sankranti2027_notif_choice";
 
+export const ANDROID_APK_URL =
+  "https://github.com/Dileep100Code/recordingdance/releases/download/app-latest/Sankranti2027.apk";
+
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -11,6 +14,25 @@ function urlBase64ToUint8Array(base64String) {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+export function isNativeAndroidApp() {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      Boolean(window.SankrantiAndroid && window.SankrantiAndroid.isNativeApp())
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function openNativeNotificationSettings() {
+  if (isNativeAndroidApp() && typeof window.SankrantiAndroid.openNotificationSettings === "function") {
+    window.SankrantiAndroid.openNotificationSettings();
+    return true;
+  }
+  return false;
 }
 
 export function getSavedNotificationChoice() {
@@ -30,10 +52,18 @@ export function setSavedNotificationChoice(choice) {
 }
 
 export function isNotificationSupported() {
+  if (isNativeAndroidApp()) return true;
   return typeof window !== "undefined" && "Notification" in window;
 }
 
 export function getNotificationPermissionState() {
+  if (isNativeAndroidApp()) {
+    try {
+      return window.SankrantiAndroid.getNotificationPermission() || "default";
+    } catch {
+      return "default";
+    }
+  }
   if (!isNotificationSupported()) return "unsupported";
   return window.Notification.permission; // "default" | "granted" | "denied"
 }
@@ -43,6 +73,7 @@ export function isNotificationGranted() {
 }
 
 export async function registerPushServiceWorker() {
+  if (isNativeAndroidApp()) return null;
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   try {
     const existing = await navigator.serviceWorker.getRegistration("/");
@@ -57,11 +88,19 @@ export async function registerPushServiceWorker() {
 }
 
 export async function showSystemDisplayNotification(title, body, tag = "sankranti-2027") {
+  if (isNativeAndroidApp()) {
+    try {
+      return Boolean(window.SankrantiAndroid.showNotification(title, body, tag));
+    } catch {
+      return false;
+    }
+  }
+
   if (!isNotificationGranted()) return false;
   const options = {
     body,
-    icon: "/images/sankranti-logo.jpg",
-    badge: "/images/sankranti-logo.jpg",
+    icon: "/images/icon-192.png",
+    badge: "/images/icon-192.png",
     image: "/images/sankranti-logo.jpg",
     tag,
     renotify: true,
@@ -88,6 +127,7 @@ export async function showSystemDisplayNotification(title, body, tag = "sankrant
 }
 
 export async function syncExistingPushSubscription() {
+  if (isNativeAndroidApp()) return true;
   if (!isNotificationGranted()) return false;
   const reg = await registerPushServiceWorker();
   if (!reg) return false;
@@ -121,47 +161,113 @@ export async function syncExistingPushSubscription() {
 
 /**
  * MUST be called directly inside a user click handler!
- * Calls Notification.requestPermission() synchronously FIRST (before any await)
- * so Android Chrome, installed Android PWAs, and installed iPhone PWAs
- * immediately trigger the native mobile OS permission popup.
+ * - Inside the downloaded Sankranti 2027 Android APK: invokes Android's native
+ *   POST_NOTIFICATIONS runtime dialog (completely independent of Chrome!).
+ * - Inside browser / PWA: calls Notification.requestPermission() synchronously FIRST.
  */
 export function requestMobileNotificationPermissionDirect() {
+  // 1. Native Android APK path — real Android system Allow popup!
+  if (isNativeAndroidApp()) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const prevHandler = window.__onSankrantiNativePermission;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          const st = getNotificationPermissionState();
+          resolve({
+            ok: st === "granted",
+            state: st,
+            native: true,
+            reason:
+              st === "granted"
+                ? ""
+                : "Please allow Notifications in the Android popup or App Settings.",
+          });
+        }
+      }, 15000);
+
+      window.__onSankrantiNativePermission = (newState) => {
+        if (typeof prevHandler === "function") {
+          try {
+            prevHandler(newState);
+          } catch {
+            // ignore
+          }
+        }
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          if (newState === "granted") {
+            setSavedNotificationChoice("accepted");
+            resolve({ ok: true, state: "granted", native: true });
+          } else {
+            setSavedNotificationChoice("denied");
+            resolve({
+              ok: false,
+              state: newState || "denied",
+              native: true,
+              reason:
+                "Android Notification permission is turned off. Please enable Notifications in the popup or App Settings.",
+            });
+          }
+        }
+      };
+
+      try {
+        window.SankrantiAndroid.requestNotificationPermission();
+      } catch {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve({
+            ok: false,
+            state: getNotificationPermissionState(),
+            native: true,
+            reason: "Unable to open Android notification prompt.",
+          });
+        }
+      }
+    });
+  }
+
+  // 2. Browser / PWA path
   if (!isNotificationSupported()) {
     return Promise.resolve({
       ok: false,
       state: "unsupported",
+      needsApkDownload: true,
       reason:
-        "On iPhone, tap Share → Add to Home Screen first, then open the installed app to allow notifications.",
+        "Download the Sankranti 2027 Android App (.apk) or add to Home Screen on iPhone for notifications.",
     });
   }
 
   const current = window.Notification.permission;
 
-  // If already granted by OS/browser, immediately sync push subscription & finish
   if (current === "granted") {
     setSavedNotificationChoice("accepted");
-    return syncExistingPushSubscription()
-      .then((pushSubscribed) =>
-        showSystemDisplayNotification(
-          "🔔 Sankranti 2027 Notifications Active!",
-          "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్‌లో అలర్ట్ వస్తుంది!",
-          "sankranti-welcome"
-        ).then(() => ({ ok: true, state: "granted", pushSubscribed }))
-      );
+    return syncExistingPushSubscription().then((pushSubscribed) =>
+      showSystemDisplayNotification(
+        "🔔 Sankranti 2027 Notifications Active!",
+        "కొత్త రికార్డింగ్ డాన్స్ అప్‌లోడ్ అయిన వెంటనే మీ మొబైల్‌లో అలర్ట్ వస్తుంది!",
+        "sankranti-welcome"
+      ).then(() => ({ ok: true, state: "granted", pushSubscribed }))
+    );
   }
 
-  // If browser site setting is explicitly blocked, OS won't show dialog again — guide user clearly
+  // Browser already permanently blocked notifications -> guide straight to Android APK download!
   if (current === "denied") {
     setSavedNotificationChoice("denied");
     return Promise.resolve({
       ok: false,
       state: "denied",
+      needsApkDownload: true,
       reason:
-        "Browser blocked notifications for this site. Tap the Lock/Tune icon in address bar (or Chrome Settings → Site Settings → Notifications) → Allow → Reload.",
+        "Chrome blocked browser notifications. Download the Sankranti 2027 Android App (.apk) to get direct mobile notifications!",
     });
   }
 
-  // IMPORTANT: Invoke Notification.requestPermission() SYNCHRONOUSLY ONCE inside the tap gesture!
+  // Invoke Notification.requestPermission() SYNCHRONOUSLY ONCE inside the tap gesture
   const permPromise = new Promise((resolve) => {
     let settled = false;
     const done = (val) => {
@@ -199,8 +305,9 @@ export function requestMobileNotificationPermissionDirect() {
       return {
         ok: false,
         state: "denied",
+        needsApkDownload: true,
         reason:
-          "Notifications are blocked in browser site settings. Tap Lock/Tune icon → Permissions → Notifications → Allow.",
+          "Chrome blocked browser notifications. Download the Sankranti 2027 Android App (.apk) to get native Allow Notifications!",
       };
     }
 

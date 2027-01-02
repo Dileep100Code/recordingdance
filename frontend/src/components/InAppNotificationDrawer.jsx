@@ -7,14 +7,16 @@ import {
   CheckCircle2,
   Download,
   MapPin,
+  Settings,
   X,
 } from "lucide-react";
+import { openNativeNotificationSettings } from "../lib/notifications";
 
 export default function InAppNotificationDrawer({
   open,
   notifications,
   permState,
-  isInstalled,
+  isNativeApp,
   onAllowPush,
   onOpenDownload,
   onSelectNotification,
@@ -32,7 +34,7 @@ export default function InAppNotificationDrawer({
             <BellRing className="w-5 h-5 text-amber-300" />
             <div>
               <h3 className="font-extrabold text-sm leading-tight">
-                In-App Notifications
+                {isNativeApp ? "Sankranti 2027 Notifications" : "In-App Notifications"}
               </h3>
               <p className="font-telugu text-[10px] text-emerald-100">
                 లైవ్ అప్‌లోడ్ &amp; ట్రాఫిక్ అలర్ట్స్
@@ -68,12 +70,41 @@ export default function InAppNotificationDrawer({
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Mobile &amp; In-App Notifications are ON</span>
             </div>
+          ) : isNativeApp ? (
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-700 font-telugu leading-snug">
+                {permState === "denied"
+                  ? "ఆండ్రాయిడ్ సెట్టింగ్స్‌లో నోటిఫికేషన్ ఆన్ చేస్తే కొత్త అప్‌లోడ్స్ వెంటనే మొబైల్‌కు వస్తాయి:"
+                  : "కొత్త రికార్డింగ్ డాన్స్ & ట్రాఫిక్ అలర్ట్స్ కోసం నోటిఫికేషన్ పర్మిషన్ Allow చేయండి:"}
+              </p>
+              <div className="flex gap-2">
+                {permState === "denied" ? (
+                  <button
+                    type="button"
+                    onClick={() => openNativeNotificationSettings()}
+                    className="btn-sankranti flex-1 py-2.5 px-3 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Open App Notification Settings</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onAllowPush}
+                    className="btn-sankranti flex-1 py-2.5 px-3 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Allow Mobile Notifications</span>
+                  </button>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="space-y-2">
               <p className="text-[11px] text-slate-700 font-telugu leading-snug">
                 {permState === "denied"
-                  ? "బ్రౌజర్ నోటిఫికేషన్ బ్లాక్ చేసింది — యాప్ డౌన్‌లోడ్ చేసుకోండి, ఇన్-యాప్ అలర్ట్స్ ఎప్పుడూ పనిచేస్తాయి!"
-                  : "కొత్త అప్‌లోడ్స్ & ట్రాఫిక్ అలర్ట్స్ కోసం నోటిఫికేషన్స్ ఆన్ చేయండి లేదా యాప్ ఇన్‌స్టాల్ చేయండి:"}
+                  ? "Chrome నోటిఫికేషన్ బ్లాక్ చేసింది — డైరెక్ట్ మొబైల్ నోటిఫికేషన్స్ కోసం Android App (.apk) డౌన్‌లోడ్ చేసుకోండి!"
+                  : "కొత్త అప్‌లోడ్స్ & ట్రాఫిక్ అలర్ట్స్ కోసం నోటిఫికేషన్స్ ఆన్ చేయండి లేదా Android App డౌన్‌లోడ్ చేయండి:"}
               </p>
               <div className="flex gap-2">
                 {permState !== "denied" && (
@@ -86,19 +117,17 @@ export default function InAppNotificationDrawer({
                     <span>Allow Alerts</span>
                   </button>
                 )}
-                {!isInstalled && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenDownload();
-                    }}
-                    className="btn-green flex-1 py-2 px-3 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download App</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenDownload();
+                  }}
+                  className="btn-green flex-1 py-2 px-3 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download App (.apk)</span>
+                </button>
               </div>
             </div>
           )}
@@ -113,7 +142,8 @@ export default function InAppNotificationDrawer({
                 ఇంకా కొత్త నోటిఫికేషన్స్ లేవు
               </p>
               <p className="text-[11px] text-slate-500">
-                New recording dance uploads &amp; 7 km traffic alerts will show up right here automatically!
+                New recording dance uploads &amp; 7 km traffic alerts will show up right here
+                automatically!
               </p>
             </div>
           ) : (

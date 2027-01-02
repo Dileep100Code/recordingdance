@@ -1,0 +1,68 @@
+name: Build & Publish Sankranti 2027 Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-app/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Generate Android release keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore android-app/app/sankranti-release.jks \
+            -alias sankranti \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass sankranti2027 \
+            -keypass sankranti2027 \
+            -dname "CN=Sankranti 2027, OU=Mobile, O=Diginovas, L=Andhra Pradesh, S=AP, C=IN"
+
+      - name: Build signed Release APK
+        working-directory: android-app
+        env:
+          KEYSTORE_PASSWORD: sankranti2027
+          KEY_ALIAS: sankranti
+          KEY_PASSWORD: sankranti2027
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Sankranti2027.apk artifact
+        run: |
+          cp android-app/app/build/outputs/apk/release/app-release.apk Sankranti2027.apk
+          ls -lh Sankranti2027.apk
+
+      - name: Upload APK to GitHub Release (app-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view app-latest >/dev/null 2>&1; then
+            gh release upload app-latest Sankranti2027.apk --clobber
+          else
+            gh release create app-latest Sankranti2027.apk \
+              --title "Sankranti 2027 Android App" \
+              --notes "Native Android App (.apk) for Sankranti 2027 Recording Dance with direct Android Allow Notification popup, live recording dance & 7 km traffic alerts, HD camera capture, and GPS verification."
+          fi
